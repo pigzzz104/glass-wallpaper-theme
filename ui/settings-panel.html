@@ -202,6 +202,32 @@
     .wp-card:hover .wp-card-del { opacity: 1; }
     .wp-card-del:hover { background: rgba(239, 68, 68, 0.88); }
     .err { color: #f87171; font-size: 12px; margin-top: 6px; }
+    .conflict-tip {
+      margin-top: 8px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      font-size: 11px;
+      line-height: 1.45;
+      color: #fbbf24;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.28);
+    }
+    @media (prefers-color-scheme: light) {
+      .conflict-tip {
+        color: #92400e;
+        background: rgba(245, 158, 11, 0.14);
+        border-color: rgba(180, 83, 9, 0.28);
+      }
+    }
+    .slot-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: #34d399;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
     .swatch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
     .swatch-dot { width: 22px; height: 22px; border-radius: 999px; border: 2px solid rgba(255,255,255,0.28); cursor: pointer; padding: 0; }
     .swatch-dot.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
@@ -314,8 +340,62 @@
   <script>
     const BOOT = __GWT_BOOTSTRAP__;
     const IS_SIDECAR = BOOT.mode === 'sidecar' || (!BOOT.apiBase && typeof window.sidecar === 'object');
-    let state = { config: {}, asset: null, themes: null, launcher: null, presets: [], userWallpapers: [], error: '', notice: '', pickerOpen: false };
+    const SLOT_KEYS = new Set([
+      'wallpaperMode', 'presetId', 'customWallpaperPath', 'motionMode',
+      'wallpaperOpacity', 'wallpaperBlur', 'wallpaperDim', 'wallpaperFit',
+      'wallpaperScale', 'wallpaperOffsetX', 'wallpaperOffsetY',
+      'accentOverride', 'extractedPalette'
+    ]);
+    let state = { config: {}, asset: null, assets: null, themes: null, launcher: null, presets: [], userWallpapers: [], error: '', notice: '', pickerOpen: false, editMode: '' };
     let debounce = null;
+
+    function getSystemMode() {
+      return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+
+    function getEditMode() {
+      if (state.config?.shareWallpaperAcrossModes) return getSystemMode();
+      if (state.editMode === 'light' || state.editMode === 'dark') return state.editMode;
+      return getSystemMode();
+    }
+
+    function getSlot(mode) {
+      const c = state.config || {};
+      const key = mode === 'light' ? 'light' : 'dark';
+      return (c.modes && c.modes[key]) ? c.modes[key] : c;
+    }
+
+    function getAsset(mode) {
+      const key = mode === 'light' ? 'light' : 'dark';
+      return (state.assets && state.assets[key]) || state.asset || null;
+    }
+
+    function applyLocalSlotPatch(patch, mode) {
+      const c = { ...(state.config || {}) };
+      const modes = { dark: { ...(c.modes?.dark || {}) }, light: { ...(c.modes?.light || {}) } };
+      const target = mode === 'light' ? 'light' : 'dark';
+      const nextShared = Object.prototype.hasOwnProperty.call(patch, 'shareWallpaperAcrossModes')
+        ? patch.shareWallpaperAcrossModes === true
+        : c.shareWallpaperAcrossModes === true;
+      const justShared = nextShared && !c.shareWallpaperAcrossModes;
+      c.shareWallpaperAcrossModes = nextShared;
+      for (const [k, v] of Object.entries(patch || {})) {
+        if (k === 'targetMode' || k === 'modes') continue;
+        if (SLOT_KEYS.has(k)) {
+          if (nextShared) { modes.dark[k] = v; modes.light[k] = v; }
+          else modes[target][k] = v;
+        } else {
+          c[k] = v;
+        }
+      }
+      if (justShared) {
+        const src = { ...modes[target] };
+        modes.dark = { ...src };
+        modes.light = { ...src };
+      }
+      c.modes = modes;
+      state.config = c;
+    }
 
     function escapeHtml(raw) {
       return String(raw ?? '')
@@ -396,16 +476,14 @@
     function applyPanelThemeTokens() {
       const root = document.documentElement;
       const c = state.config || {};
-      const preferredTone =
-        c.enabled !== false && c.autoThemeColor !== false && c.wallpaperMode !== 'none'
-          ? c.extractedPalette?.tone
+      const sysMode = getSystemMode();
+      const slot = getSlot(sysMode);
+      const tone =
+        c.enabled !== false && c.autoThemeColor !== false && slot.wallpaperMode !== 'none'
+          ? slot.extractedPalette?.tone
           : '';
-      const isLight =
-        preferredTone === 'light'
-          ? true
-          : preferredTone === 'dark'
-            ? false
-            : Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+      const effectiveMode = tone === 'light' || tone === 'dark' ? tone : sysMode;
+      const isLight = effectiveMode === 'light';
       const seeds = isLight ? state.themes?.light?.seeds : state.themes?.dark?.seeds;
       const sbPct = Math.round((c.sidebarOpacity ?? 0.22) * 100);
       const blurPx = Number(c.sidebarBlur ?? 6);
@@ -465,14 +543,17 @@
 
     let sliderTimer = null;
     let pendingSliderPatch = {};
+    let pendingSliderMode = 'dark';
     function updateSlider(patch, flush = false) {
-      state.config = { ...state.config, ...patch };
+      const mode = getEditMode();
+      applyLocalSlotPatch(patch, mode);
       applyPanelThemeTokens();
+      pendingSliderMode = mode;
       pendingSliderPatch = { ...pendingSliderPatch, ...patch };
       const send = async () => {
-        const payload = pendingSliderPatch;
+        const payload = { ...pendingSliderPatch, targetMode: pendingSliderMode };
         pendingSliderPatch = {};
-        if (!Object.keys(payload).length) return;
+        if (Object.keys(payload).length <= 1) return;
         try {
           const data = await api('/api/config', {
             method: 'POST',
@@ -480,6 +561,7 @@
             body: JSON.stringify(payload),
           });
           if (data.config) state.config = data.config;
+          if (data.assets) state.assets = data.assets;
         } catch (err) {
           state.error = err.message || '保存失败';
           render();
@@ -500,16 +582,18 @@
     }
 
     function update(patch, immediate = false) {
-      state.config = { ...state.config, ...patch };
+      const mode = getEditMode();
+      applyLocalSlotPatch(patch, mode);
       state.error = '';
       const send = async () => {
         try {
           const data = await api('/api/config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(patch),
+            body: JSON.stringify({ ...patch, targetMode: mode }),
           });
           if (data.config) state.config = data.config;
+          if (data.assets) state.assets = data.assets;
           if (data.asset) state.asset = data.asset;
           if (data.themes) state.themes = data.themes;
           if (data.userWallpapers) state.userWallpapers = data.userWallpapers;
@@ -527,11 +611,28 @@
 
     function render() {
       const c = state.config || {};
+      const sysMode = getSystemMode();
+      const editMode = getEditMode();
+      const slot = getSlot(editMode);
+      const slotAsset = getAsset(editMode);
       const l = state.launcher || {};
       const app = document.getElementById('app');
       const presetBtns = (state.presets || [])
-        .map((p) => `<button class="preset-btn ${c.wallpaperMode === 'preset' && c.presetId === p.id ? 'active' : ''}" data-preset="${escapeHtml(p.id)}">${escapeHtml(p.label)}</button>`)
+        .map((p) => `<button class="preset-btn ${slot.wallpaperMode === 'preset' && slot.presetId === p.id ? 'active' : ''}" data-preset="${escapeHtml(p.id)}">${escapeHtml(p.label)}</button>`)
         .join('');
+
+      const slotTone = slot.extractedPalette?.tone;
+      const hasConflict =
+        c.enabled !== false &&
+        c.autoThemeColor !== false &&
+        slot.wallpaperMode !== 'none' &&
+        (slotTone === 'dark' || slotTone === 'light') &&
+        slotTone !== editMode;
+      const conflictMsg = hasConflict
+        ? editMode === 'light'
+          ? '浅色外观当前使用了暗色壁纸，运行时将临时启用暗色文字保底，建议移至深色槽位或更换浅色壁纸'
+          : '深色外观当前使用了浅色壁纸，运行时将临时启用浅色文字保底，建议移至浅色槽位或更换暗色壁纸'
+        : '';
 
       const launcherLabel = escapeHtml(l.preferredLauncher ? l.preferredLauncher.name : '');
       const safeNotice = escapeHtml(state.notice);
@@ -567,18 +668,24 @@
 
         <div class="card">
           <h2>壁纸来源</h2>
+          <div class="row"><span>深浅外观共用同一张壁纸</span><input type="checkbox" id="chk-share-wp" ${c.shareWallpaperAcrossModes ? 'checked' : ''}/></div>
+          ${!c.shareWallpaperAcrossModes ? `
           <div class="seg">
-            <button data-mode="follow-native" class="${c.wallpaperMode === 'follow-native' ? 'active' : ''}">跟随主题</button>
-            <button data-mode="preset" class="${c.wallpaperMode === 'preset' ? 'active' : ''}">内置预设</button>
-            <button data-mode="custom" class="${c.wallpaperMode === 'custom' ? 'active' : ''}">自定义</button>
-            <button data-mode="none" class="${c.wallpaperMode === 'none' ? 'active' : ''}">关闭</button>
+            <button data-edit-slot="light" class="${editMode === 'light' ? 'active' : ''}">${sysMode === 'light' ? '<span class="slot-dot"></span>' : ''}浅色外观</button>
+            <button data-edit-slot="dark" class="${editMode === 'dark' ? 'active' : ''}">${sysMode === 'dark' ? '<span class="slot-dot"></span>' : ''}深色外观</button>
+          </div>` : ''}
+          <div class="seg">
+            <button data-mode="follow-native" class="${slot.wallpaperMode === 'follow-native' ? 'active' : ''}">跟随主题</button>
+            <button data-mode="preset" class="${slot.wallpaperMode === 'preset' ? 'active' : ''}">内置预设</button>
+            <button data-mode="custom" class="${slot.wallpaperMode === 'custom' ? 'active' : ''}">自定义</button>
+            <button data-mode="none" class="${slot.wallpaperMode === 'none' ? 'active' : ''}">关闭</button>
           </div>
-          ${c.wallpaperMode === 'preset' ? `<div class="presets">${presetBtns}</div>` : ''}
-          ${c.wallpaperMode === 'custom' ? `
+          ${slot.wallpaperMode === 'preset' ? `<div class="presets">${presetBtns}</div>` : ''}
+          ${slot.wallpaperMode === 'custom' ? `
             <button type="button" class="dropzone" id="btn-dropzone">选择或拖入壁纸</button>
             <input type="file" id="inp-file" accept="image/*,video/mp4,video/webm,video/quicktime,video/ogg,video/x-matroska,.png,.jpg,.jpeg,.webp,.gif,.apng,.avif,.svg,.bmp,.mp4,.webm,.mov,.m4v,.ogv,.mkv" style="display:none"/>
             ${(state.userWallpapers || []).length ? `<div class="wp-grid">${(state.userWallpapers || []).slice(0, 8).map((w) => {
-              const active = c.customWallpaperPath === w.path;
+              const active = slot.customWallpaperPath === w.path;
               const thumb = escapeHtml(buildWallpaperUrl({ file: w.name, motion: 'static', v: w.mtimeMs || 0 }));
               const safeName = escapeHtml(w.name);
               const safePath = escapeHtml(w.path);
@@ -589,8 +696,9 @@
               return `<div class="wp-card ${active ? 'active' : ''}" data-use-path="${safePath}" title="${safeName}">${media}<span class="wp-card-name">${safeName}</span><button class="wp-card-del" data-del-name="${safeName}" title="删除">×</button></div>`;
             }).join('')}</div>` : ''}
           ` : ''}
-          ${c.wallpaperMode !== 'none' && (c.wallpaperMode !== 'custom' || Boolean(c.customWallpaperPath)) && state.asset?.supportsMotion ? `
-          <div class="row" style="margin-top:8px"><span>动态效果</span><input type="checkbox" id="chk-motion" ${c.motionMode === 'dynamic' ? 'checked' : ''}/></div>` : ''}
+          ${slot.wallpaperMode !== 'none' && (slot.wallpaperMode !== 'custom' || Boolean(slot.customWallpaperPath)) && slotAsset?.supportsMotion ? `
+          <div class="row" style="margin-top:8px"><span>动态效果</span><input type="checkbox" id="chk-motion" ${slot.motionMode === 'dynamic' ? 'checked' : ''}/></div>` : ''}
+          ${conflictMsg ? `<div class="conflict-tip">${escapeHtml(conflictMsg)}</div>` : ''}
           ${safeError ? `<div class="err">${safeError}</div>` : ''}
         </div>
 
@@ -598,11 +706,11 @@
           <h2>主题配色</h2>
           <div class="row"><span>启用自适应主题色</span><input type="checkbox" id="chk-auto-color" ${c.autoThemeColor !== false ? 'checked' : ''}/></div>
           ${c.autoThemeColor !== false ? (() => {
-            const swatches = c.extractedPalette?.swatches || [];
-            const ov = String(c.accentOverride || '').toUpperCase();
+            const swatches = slot.extractedPalette?.swatches || [];
+            const ov = String(slot.accentOverride || '').toUpperCase();
             const matchedIdx = ov ? swatches.findIndex((h) => String(h).toUpperCase() === ov) : 0;
             const isCustom = Boolean(ov) && matchedIdx < 0;
-            const pickerVal = (c.accentOverride || c.extractedPalette?.primary || '#818CF8').toUpperCase();
+            const pickerVal = (slot.accentOverride || slot.extractedPalette?.primary || '#818CF8').toUpperCase();
             const hsv = hexToHsv(pickerVal);
             const hueHex = hsvToHex(hsv.h, 1, 1);
             const hasEye = typeof window.EyeDropper === 'function';
@@ -631,33 +739,33 @@
         <div class="card">
           <h2>壁纸构图与透明度</h2>
           <div class="seg">
-            <button data-fit="cover" class="${(c.wallpaperFit || 'cover') === 'cover' ? 'active' : ''}">铺满</button>
-            <button data-fit="contain" class="${c.wallpaperFit === 'contain' ? 'active' : ''}">完整显示</button>
-            <button data-fit="fill" class="${c.wallpaperFit === 'fill' ? 'active' : ''}">拉伸</button>
+            <button data-fit="cover" class="${(slot.wallpaperFit || 'cover') === 'cover' ? 'active' : ''}">铺满</button>
+            <button data-fit="contain" class="${slot.wallpaperFit === 'contain' ? 'active' : ''}">完整显示</button>
+            <button data-fit="fill" class="${slot.wallpaperFit === 'fill' ? 'active' : ''}">拉伸</button>
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>画面缩放</span><span id="v-scale">${Math.round((c.wallpaperScale ?? 1) * 100)}%</span></div>
-            <input type="range" id="r-scale" min="50" max="200" value="${Math.round((c.wallpaperScale ?? 1) * 100)}"/>
+            <div class="slider-head"><span>画面缩放</span><span id="v-scale">${Math.round((slot.wallpaperScale ?? 1) * 100)}%</span></div>
+            <input type="range" id="r-scale" min="50" max="200" value="${Math.round((slot.wallpaperScale ?? 1) * 100)}"/>
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>水平位置</span><span id="v-ox">${Number(c.wallpaperOffsetX || 0)}%</span></div>
-            <input type="range" id="r-ox" min="-50" max="50" value="${Number(c.wallpaperOffsetX || 0)}"/>
+            <div class="slider-head"><span>水平位置</span><span id="v-ox">${Number(slot.wallpaperOffsetX || 0)}%</span></div>
+            <input type="range" id="r-ox" min="-50" max="50" value="${Number(slot.wallpaperOffsetX || 0)}"/>
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>垂直位置</span><span id="v-oy">${Number(c.wallpaperOffsetY || 0)}%</span></div>
-            <input type="range" id="r-oy" min="-50" max="50" value="${Number(c.wallpaperOffsetY || 0)}"/>
+            <div class="slider-head"><span>垂直位置</span><span id="v-oy">${Number(slot.wallpaperOffsetY || 0)}%</span></div>
+            <input type="range" id="r-oy" min="-50" max="50" value="${Number(slot.wallpaperOffsetY || 0)}"/>
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>壁纸透明度</span><span id="v-wp">${Math.round((1 - (c.wallpaperOpacity ?? 0.85)) * 100)}%</span></div>
-            <input type="range" id="r-wp" min="0" max="100" value="${Math.round((1 - (c.wallpaperOpacity ?? 0.85)) * 100)}"/>
+            <div class="slider-head"><span>壁纸透明度</span><span id="v-wp">${Math.round((1 - (slot.wallpaperOpacity ?? 0.85)) * 100)}%</span></div>
+            <input type="range" id="r-wp" min="0" max="100" value="${Math.round((1 - (slot.wallpaperOpacity ?? 0.85)) * 100)}"/>
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>背景压暗</span><span id="v-dim">${Math.round((c.wallpaperDim ?? 0.14) * 100)}%</span></div>
-            <input type="range" id="r-dim" min="0" max="100" value="${Math.round((c.wallpaperDim ?? 0.14) * 100)}"/>
+            <div class="slider-head"><span>背景压暗</span><span id="v-dim">${Math.round((slot.wallpaperDim ?? 0.14) * 100)}%</span></div>
+            <input type="range" id="r-dim" min="0" max="100" value="${Math.round((slot.wallpaperDim ?? 0.14) * 100)}"/>
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>壁纸模糊</span><span id="v-wblur">${Number(c.wallpaperBlur || 0)}px</span></div>
-            <input type="range" id="r-wblur" min="0" max="36" value="${Number(c.wallpaperBlur || 0)}"/>
+            <div class="slider-head"><span>壁纸模糊</span><span id="v-wblur">${Number(slot.wallpaperBlur || 0)}px</span></div>
+            <input type="range" id="r-wblur" min="0" max="36" value="${Number(slot.wallpaperBlur || 0)}"/>
           </div>
         </div>
 
@@ -706,6 +814,15 @@
       `;
 
       document.getElementById('chk-enabled')?.addEventListener('change', (e) => update({ enabled: e.target.checked }, true));
+      document.getElementById('chk-share-wp')?.addEventListener('change', (e) => {
+        update({ shareWallpaperAcrossModes: e.target.checked }, true);
+        render();
+      });
+      document.querySelectorAll('[data-edit-slot]').forEach((b) => b.addEventListener('click', () => {
+        state.editMode = b.dataset.editSlot === 'light' ? 'light' : 'dark';
+        state.pickerOpen = false;
+        render();
+      }));
       document.getElementById('chk-auto-color')?.addEventListener('change', (e) => {
         if (!e.target.checked) state.pickerOpen = false;
         update({ autoThemeColor: e.target.checked }, true);
@@ -728,7 +845,7 @@
         const prevEl = document.getElementById('cp-preview');
         const hexEl = document.getElementById('cp-hex');
         const coreEl = document.getElementById('cp-core');
-        let curHsv = hexToHsv(c.accentOverride || c.extractedPalette?.primary || '#818CF8');
+        let curHsv = hexToHsv(slot.accentOverride || slot.extractedPalette?.primary || '#818CF8');
         let dragging = false;
 
         const syncUi = (commit) => {
@@ -845,7 +962,7 @@
             data = await api('/api/upload', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ filename: file.name, dataBase64 }),
+              body: JSON.stringify({ filename: file.name, dataBase64, targetMode: editMode }),
             });
           } else {
             const buf = await file.arrayBuffer();
@@ -854,11 +971,13 @@
               headers: {
                 'Content-Type': 'application/octet-stream',
                 'X-Filename': encodeURIComponent(file.name),
+                'X-Target-Mode': editMode,
               },
               body: buf,
             });
           }
           if (data.config) state.config = data.config;
+          if (data.assets) state.assets = data.assets;
           if (data.asset) state.asset = data.asset;
           if (data.themes) state.themes = data.themes;
           if (data.userWallpapers) state.userWallpapers = data.userWallpapers;
@@ -932,6 +1051,7 @@
         try {
           const data = await api('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
           if (data.config) state.config = data.config;
+          if (data.assets) state.assets = data.assets;
           if (data.asset) state.asset = data.asset;
           if (data.themes) state.themes = data.themes;
           if (data.userWallpapers) state.userWallpapers = data.userWallpapers;
@@ -946,11 +1066,13 @@
 
     api('/api/state').then((data) => {
       state.config = data.config || {};
+      state.assets = data.assets || null;
       state.asset = data.asset || null;
       state.themes = data.themes || null;
       state.launcher = data.launcher || null;
       state.presets = data.presets || [];
       state.userWallpapers = data.userWallpapers || [];
+      state.editMode = getSystemMode();
       applyPanelThemeTokens();
       render();
     });

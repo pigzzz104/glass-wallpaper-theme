@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.1.1';
+export const BUNDLE_VERSION = '2.2.0';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -1185,6 +1185,30 @@ input[type="range"] {
   color: #f87171;
   margin-top: 6px;
 }
+.conflict-tip {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+.panel.light .conflict-tip {
+  color: #92400e;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(180, 83, 9, 0.28);
+}
+.slot-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #34d399;
+  margin-right: 5px;
+  vertical-align: middle;
+}
 .footer {
   display: flex;
   justify-content: flex-end;
@@ -1384,22 +1408,43 @@ export function buildInjectionExpression(initialPayload) {
       bridgeToken: PAYLOAD.bridgeToken,
       config: PAYLOAD.config,
       asset: PAYLOAD.asset,
+      assets: PAYLOAD.assets || { dark: PAYLOAD.asset, light: PAYLOAD.asset },
       launcher: PAYLOAD.launcher || null,
       themes: PAYLOAD.themes || null,
       presets: PAYLOAD.presets || [],
       userWallpapers: PAYLOAD.userWallpapers || [],
       panelOpen: false,
       pickerOpen: false,
+      editMode: '',
       isDragging: false,
       lastLocalCommitAt: 0,
       lastNativeSrc: '',
       cachedNativeByMode: { dark: '', light: '' },
       lastMediaKey: '',
-      lastExtractedKey: PAYLOAD.config?.extractedPalette?.sourceKey || '',
+      lastExtractedKeyByMode: {
+        dark: PAYLOAD.config?.modes?.dark?.extractedPalette?.sourceKey || PAYLOAD.config?.extractedPalette?.sourceKey || '',
+        light: PAYLOAD.config?.modes?.light?.extractedPalette?.sourceKey || '',
+      },
       pendingForceExtract: false,
       errorMsg: '',
       disposed: false,
     };
+
+    const SLOT_KEY_SET = new Set([
+      'wallpaperMode',
+      'presetId',
+      'customWallpaperPath',
+      'motionMode',
+      'wallpaperOpacity',
+      'wallpaperBlur',
+      'wallpaperDim',
+      'wallpaperFit',
+      'wallpaperScale',
+      'wallpaperOffsetX',
+      'wallpaperOffsetY',
+      'accentOverride',
+      'extractedPalette',
+    ]);
 
     let observer = null;
     let patchDebounce = null;
@@ -1410,6 +1455,67 @@ export function buildInjectionExpression(initialPayload) {
 
     function getHostColorMode() {
       return isLightHost() ? 'light' : 'dark';
+    }
+
+    function getSlotConfigLocal(mode) {
+      const cfg = state.config || {};
+      const key = mode === 'light' ? 'light' : 'dark';
+      if (cfg.modes && typeof cfg.modes === 'object' && cfg.modes[key]) {
+        return cfg.modes[key];
+      }
+      return cfg;
+    }
+
+    function getHostSlot() {
+      return getSlotConfigLocal(getHostColorMode());
+    }
+
+    function getEditMode() {
+      if (state.config?.shareWallpaperAcrossModes) return getHostColorMode();
+      if (state.editMode === 'light' || state.editMode === 'dark') return state.editMode;
+      return getHostColorMode();
+    }
+
+    function getAssetForMode(mode) {
+      const key = mode === 'light' ? 'light' : 'dark';
+      return (state.assets && state.assets[key]) || state.asset || {};
+    }
+
+    function applyLocalPatch(patch, targetMode) {
+      if (!patch || typeof patch !== 'object') return;
+      const cfg = state.config && typeof state.config === 'object' ? { ...state.config } : {};
+      const modes = {
+        dark: { ...(cfg.modes?.dark || {}) },
+        light: { ...(cfg.modes?.light || {}) },
+      };
+      const mode = targetMode === 'light' ? 'light' : 'dark';
+      const nextShared = Object.prototype.hasOwnProperty.call(patch, 'shareWallpaperAcrossModes')
+        ? patch.shareWallpaperAcrossModes === true
+        : cfg.shareWallpaperAcrossModes === true;
+      const justShared = nextShared && !cfg.shareWallpaperAcrossModes;
+      cfg.shareWallpaperAcrossModes = nextShared;
+
+      for (const [k, v] of Object.entries(patch)) {
+        if (k === 'targetMode' || k === 'modes') continue;
+        if (SLOT_KEY_SET.has(k)) {
+          if (nextShared) {
+            modes.dark[k] = v;
+            modes.light[k] = v;
+          } else {
+            modes[mode][k] = v;
+          }
+          if (mode === 'dark' || nextShared) cfg[k] = v;
+        } else {
+          cfg[k] = v;
+        }
+      }
+      if (justShared) {
+        const srcSlot = { ...modes[mode] };
+        modes.dark = { ...srcSlot };
+        modes.light = { ...srcSlot };
+      }
+      cfg.modes = modes;
+      state.config = cfg;
     }
 
     function readCachedNativeSrc(mode) {
@@ -1574,16 +1680,26 @@ export function buildInjectionExpression(initialPayload) {
       return root;
     }
 
-    function getEffectiveColorMode() {
+    function getPolarityStatus() {
       const cfg = state.config || {};
-      if (cfg.enabled && cfg.autoThemeColor !== false && cfg.wallpaperMode !== 'none') {
-        const tone = cfg.extractedPalette?.tone;
-        if (tone === 'dark' || tone === 'light') return tone;
-        if (cfg.wallpaperMode === 'preset' && (cfg.presetId === 'aurora-nebula' || cfg.presetId === 'cyber-grid')) {
-          return 'dark';
-        }
+      const hostMode = getHostColorMode();
+      const slot = getSlotConfigLocal(hostMode);
+      if (!cfg.enabled || slot.wallpaperMode === 'none') {
+        return { hostMode, effectiveMode: hostMode, conflict: false, reason: '' };
       }
-      return isLightHost() ? 'light' : 'dark';
+      const tone = slot.extractedPalette?.tone;
+      if (cfg.autoThemeColor !== false && (tone === 'dark' || tone === 'light') && tone !== hostMode) {
+        const reason =
+          hostMode === 'light'
+            ? '当前浅色外观使用了暗色壁纸，已临时启用暗色文字保底，建议移至深色槽位或更换浅色壁纸'
+            : '当前深色外观使用了浅色壁纸，已临时启用浅色文字保底，建议移至浅色槽位或更换暗色壁纸';
+        return { hostMode, effectiveMode: tone, conflict: true, reason };
+      }
+      return { hostMode, effectiveMode: hostMode, conflict: false, reason: '' };
+    }
+
+    function getEffectiveColorMode() {
+      return getPolarityStatus().effectiveMode;
     }
 
     function isLightEffective() {
@@ -1765,19 +1881,20 @@ export function buildInjectionExpression(initialPayload) {
       if (cfg.syncUserBubble) html.setAttribute('data-agy-gwt-sync-user-bubble', '1');
       else html.removeAttribute('data-agy-gwt-sync-user-bubble');
 
-      const blurPx = Number(cfg.wallpaperBlur || 0);
-      const userScale = Number(cfg.wallpaperScale ?? 1);
+      const slot = getHostSlot();
+      const blurPx = Number(slot.wallpaperBlur || 0);
+      const userScale = Number(slot.wallpaperScale ?? 1);
       const effectiveScale = Math.round(userScale * (blurPx > 0 ? 1.05 : 1) * 1000) / 1000;
       const sbBlur = Number(cfg.sidebarBlur ?? 6);
       const bbBlur = Number(cfg.bubbleBlur ?? 8);
-      html.style.setProperty('--gwt-wp-opacity', String(cfg.wallpaperOpacity ?? 0.85));
+      html.style.setProperty('--gwt-wp-opacity', String(slot.wallpaperOpacity ?? 0.85));
       html.style.setProperty('--gwt-wp-blur', blurPx + 'px');
       html.style.setProperty('--gwt-wp-filter', blurPx > 0 ? 'blur(' + blurPx + 'px)' : 'none');
       html.style.setProperty('--gwt-wp-scale', String(effectiveScale));
-      html.style.setProperty('--gwt-wp-tx', Number(cfg.wallpaperOffsetX || 0) + '%');
-      html.style.setProperty('--gwt-wp-ty', Number(cfg.wallpaperOffsetY || 0) + '%');
-      html.style.setProperty('--gwt-wp-dim-pct', Math.round((cfg.wallpaperDim ?? 0.14) * 100) + '%');
-      html.style.setProperty('--gwt-wp-fit', cfg.wallpaperFit || 'cover');
+      html.style.setProperty('--gwt-wp-tx', Number(slot.wallpaperOffsetX || 0) + '%');
+      html.style.setProperty('--gwt-wp-ty', Number(slot.wallpaperOffsetY || 0) + '%');
+      html.style.setProperty('--gwt-wp-dim-pct', Math.round((slot.wallpaperDim ?? 0.14) * 100) + '%');
+      html.style.setProperty('--gwt-wp-fit', slot.wallpaperFit || 'cover');
       html.style.setProperty('--gwt-sidebar-tint-pct', Math.round((cfg.sidebarOpacity ?? 0.22) * 100) + '%');
       html.style.setProperty('--gwt-sidebar-blur', sbBlur + 'px');
       html.style.setProperty('--gwt-sidebar-backdrop', sbBlur > 0 ? 'blur(' + sbBlur + 'px)' : 'none');
@@ -1956,15 +2073,17 @@ export function buildInjectionExpression(initialPayload) {
       return d > 180 ? 360 - d : d;
     }
 
-    function extractPaletteFromMediaElement(mediaEl, sourceKey, { force = false } = {}) {
+    function extractPaletteFromMediaElement(mediaEl, sourceKey, { force = false, mode = '' } = {}) {
       if (!mediaEl || state.disposed || !sourceKey) return;
       if (!force && !state.config?.autoThemeColor) return;
-      const persistedKey = String(state.config?.extractedPalette?.sourceKey || '');
+      const targetMode = mode === 'light' || mode === 'dark' ? mode : getHostColorMode();
+      const targetSlot = getSlotConfigLocal(targetMode);
+      const persistedKey = String(targetSlot?.extractedPalette?.sourceKey || '');
       const hasTone =
-        state.config?.extractedPalette?.tone === 'dark' ||
-        state.config?.extractedPalette?.tone === 'light';
-      if (!force && hasTone && (state.lastExtractedKey === sourceKey || persistedKey === sourceKey)) {
-        state.lastExtractedKey = sourceKey;
+        targetSlot?.extractedPalette?.tone === 'dark' ||
+        targetSlot?.extractedPalette?.tone === 'light';
+      if (!force && hasTone && (state.lastExtractedKeyByMode[targetMode] === sourceKey || persistedKey === sourceKey)) {
+        state.lastExtractedKeyByMode[targetMode] = sourceKey;
         return;
       }
       try {
@@ -2042,17 +2161,15 @@ export function buildInjectionExpression(initialPayload) {
         const baseCand = byCount.find((it) => it.s >= 0.12 && it.l >= 0.08 && it.l <= 0.9) || byCount[0];
         const base = baseCand ? baseCand.hex : primary;
 
-        state.lastExtractedKey = sourceKey;
-        if (state.config && typeof state.config === 'object') {
-          state.config.extractedPalette = { primary, secondary, base, swatches, sourceKey, tone };
-          syncHostColorMode();
-          applyLiquidGlassTokens();
-          applyAdaptivePaletteCss();
-        }
+        state.lastExtractedKeyByMode[targetMode] = sourceKey;
+        applyLocalPatch({ extractedPalette: { primary, secondary, base, swatches, sourceKey, tone } }, targetMode);
+        syncHostColorMode();
+        applyLiquidGlassTokens();
+        applyAdaptivePaletteCss();
         void apiFetch('/api/palette', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ primary, secondary, base, swatches, sourceKey, tone }),
+          body: JSON.stringify({ mode: targetMode, primary, secondary, base, swatches, sourceKey, tone }),
         })
           .then((res) => {
             if (res.config) state.config = res.config;
@@ -2124,10 +2241,12 @@ export function buildInjectionExpression(initialPayload) {
 
     function renderWallpaper() {
       const cfg = state.config || {};
+      const hostMode = getHostColorMode();
+      const slot = getSlotConfigLocal(hostMode);
       const html = document.documentElement;
       const existingRoot = document.getElementById(WP_ROOT_ID);
 
-      if (!cfg.enabled || cfg.wallpaperMode === 'none') {
+      if (!cfg.enabled || slot.wallpaperMode === 'none') {
         html.removeAttribute('data-agy-gwt-has-wallpaper');
         if (existingRoot) existingRoot.remove();
         state.lastMediaKey = '';
@@ -2143,37 +2262,37 @@ export function buildInjectionExpression(initialPayload) {
       let mediaKey = '';
       let contentKey = '';
 
-      if (cfg.wallpaperMode === 'follow-native') {
-        const mode = getHostColorMode();
+      if (slot.wallpaperMode === 'follow-native') {
         const liveNativeSrc = findNativeWallpaperSrc();
         if (liveNativeSrc) {
           state.lastNativeSrc = liveNativeSrc;
-          writeCachedNativeSrc(mode, liveNativeSrc);
+          writeCachedNativeSrc(hostMode, liveNativeSrc);
         }
-        const nativeSrc = liveNativeSrc || readCachedNativeSrc(mode);
+        const nativeSrc = liveNativeSrc || readCachedNativeSrc(hostMode);
         if (nativeSrc) {
           mediaType = 'image';
-          contentKey = 'native:' + mode + ':' + nativeSrc.length + ':' + nativeSrc.slice(-48);
-          mediaKey = contentKey + ':' + cfg.motionMode + ':' + (cfg.wallpaperFit || 'cover');
+          contentKey = 'native:' + hostMode + ':' + nativeSrc.length + ':' + nativeSrc.slice(-48);
+          mediaKey = contentKey + ':' + slot.motionMode + ':' + (slot.wallpaperFit || 'cover');
           if (state.lastMediaKey !== mediaKey || !wrap.firstElementChild) {
             src = transformDataSvgUri(nativeSrc, {
-              freeze: cfg.motionMode === 'static',
-              fit: cfg.wallpaperFit || 'cover',
+              freeze: slot.motionMode === 'static',
+              fit: slot.wallpaperFit || 'cover',
             });
           }
         } else {
           mediaType = 'image';
           src = apiUrl('/api/wallpaper', {
-            motion: cfg.motionMode,
-            preset: cfg.presetId,
-            fit: cfg.wallpaperFit || 'cover',
+            mode: hostMode,
+            motion: slot.motionMode,
+            preset: slot.presetId,
+            fit: slot.wallpaperFit || 'cover',
           });
-          contentKey = 'fallback:' + cfg.presetId;
-          mediaKey = contentKey + ':' + cfg.motionMode + ':' + (cfg.wallpaperFit || 'cover');
+          contentKey = 'fallback:' + hostMode + ':' + slot.presetId;
+          mediaKey = contentKey + ':' + slot.motionMode + ':' + (slot.wallpaperFit || 'cover');
         }
       } else {
-        const asset = state.asset || {};
-        const customPath = cfg.wallpaperMode === 'custom' ? String(cfg.customWallpaperPath || '') : '';
+        const asset = getAssetForMode(hostMode);
+        const customPath = slot.wallpaperMode === 'custom' ? String(slot.customWallpaperPath || '') : '';
         const inferredVideo = Boolean(customPath && /\\.(?:mp4|webm|mov|m4v|ogv|mkv)$/i.test(customPath));
         const assetMatchesCustom = !customPath || asset.path === customPath;
         mediaType = assetMatchesCustom
@@ -2185,21 +2304,21 @@ export function buildInjectionExpression(initialPayload) {
           : inferredVideo
             ? 'video'
             : 'image';
-        contentKey = [cfg.wallpaperMode, cfg.presetId, cfg.customWallpaperPath].join('|');
-        const isBuiltinSvgPreset = cfg.wallpaperMode === 'preset' && (cfg.presetId === 'aurora-nebula' || cfg.presetId === 'cyber-grid');
-        const effectiveImgMotion = isBuiltinSvgPreset ? 'static' : cfg.motionMode;
-        const fitMode = cfg.wallpaperFit || 'cover';
-        mediaKey = contentKey + '|' + cfg.motionMode + '|' + fitMode;
-        src = apiUrl('/api/wallpaper', { motion: effectiveImgMotion, fit: fitMode, k: contentKey });
+        contentKey = [hostMode, slot.wallpaperMode, slot.presetId, slot.customWallpaperPath].join('|');
+        const isBuiltinSvgPreset = slot.wallpaperMode === 'preset' && (slot.presetId === 'aurora-nebula' || slot.presetId === 'cyber-grid');
+        const effectiveImgMotion = isBuiltinSvgPreset ? 'static' : slot.motionMode;
+        const fitMode = slot.wallpaperFit || 'cover';
+        mediaKey = contentKey + '|' + slot.motionMode + '|' + fitMode;
+        src = apiUrl('/api/wallpaper', { mode: hostMode, motion: effectiveImgMotion, fit: fitMode, k: contentKey });
       }
 
       html.setAttribute('data-agy-gwt-has-wallpaper', '1');
 
       const existingGlow = root.querySelector('.agy-gwt-motion-glow');
       const useGpuGlow =
-        cfg.motionMode === 'dynamic' &&
+        slot.motionMode === 'dynamic' &&
         mediaType !== 'video' &&
-        (cfg.wallpaperMode === 'preset' && (cfg.presetId === 'aurora-nebula' || cfg.presetId === 'cyber-grid'));
+        (slot.wallpaperMode === 'preset' && (slot.presetId === 'aurora-nebula' || slot.presetId === 'cyber-grid'));
       if (useGpuGlow && !existingGlow) {
         const glow = document.createElement('div');
         glow.className = 'agy-gwt-motion-glow';
@@ -2214,7 +2333,7 @@ export function buildInjectionExpression(initialPayload) {
         const currentVideo = wrap.querySelector('video');
         const videoBaseKey = contentKey;
         if (currentVideo && currentVideo.dataset.gwtVideoKey === videoBaseKey) {
-          if (cfg.motionMode === 'static' || document.hidden) {
+          if (slot.motionMode === 'static' || document.hidden) {
             currentVideo.pause();
           } else {
             currentVideo.defaultMuted = true;
@@ -2225,7 +2344,8 @@ export function buildInjectionExpression(initialPayload) {
               currentVideo.addEventListener(
                 'canplay',
                 () => {
-                  if (!state.disposed && state.config?.motionMode !== 'static' && !document.hidden) {
+                  const curSlot = getHostSlot();
+                  if (!state.disposed && curSlot.motionMode !== 'static' && !document.hidden) {
                     currentVideo.play().catch(() => {});
                   }
                 },
@@ -2249,7 +2369,7 @@ export function buildInjectionExpression(initialPayload) {
         video.setAttribute('muted', '');
         video.setAttribute('loop', '');
         video.setAttribute('playsinline', '');
-        video.autoplay = cfg.motionMode !== 'static' && !document.hidden;
+        video.autoplay = slot.motionMode !== 'static' && !document.hidden;
         video.preload = 'auto';
         video.addEventListener('error', () => {
           state.errorMsg = '当前视频编码暂不被浏览器支持，建议转为 H.264 MP4 或 WebM';
@@ -2258,16 +2378,18 @@ export function buildInjectionExpression(initialPayload) {
         video.addEventListener('loadeddata', () => {
           const forceEx = state.pendingForceExtract;
           state.pendingForceExtract = false;
-          extractPaletteFromMediaElement(video, 'video:' + videoBaseKey, { force: forceEx });
-          if (state.config?.motionMode === 'static' || document.hidden) {
+          extractPaletteFromMediaElement(video, 'video:' + videoBaseKey, { force: forceEx, mode: hostMode });
+          const curSlot = getHostSlot();
+          if (curSlot.motionMode === 'static' || document.hidden) {
             try { video.pause(); } catch {}
           } else {
             video.play().catch(() => {});
           }
         }, { once: true });
-        if (cfg.motionMode !== 'static' && !document.hidden) {
+        if (slot.motionMode !== 'static' && !document.hidden) {
           video.addEventListener('canplay', () => {
-            if (!state.disposed && state.config?.motionMode !== 'static' && !document.hidden) {
+            const curSlot = getHostSlot();
+            if (!state.disposed && curSlot.motionMode !== 'static' && !document.hidden) {
               video.play().catch(() => {});
             }
           }, { once: true });
@@ -2290,14 +2412,15 @@ export function buildInjectionExpression(initialPayload) {
       img.crossOrigin = 'anonymous';
       const extractKey = 'img:' + contentKey;
       const shouldRasterize =
-        cfg.motionMode === 'static' &&
+        slot.motionMode === 'static' &&
         (mediaType === 'animated-image' || src.startsWith('data:image/svg+xml'));
       img.addEventListener('load', () => {
         if (img.dataset.gwtRasterized === '1') return;
         const forceEx = state.pendingForceExtract;
         state.pendingForceExtract = false;
-        extractPaletteFromMediaElement(img, extractKey, { force: forceEx });
-        if (shouldRasterize && !state.disposed && state.config.motionMode === 'static') {
+        extractPaletteFromMediaElement(img, extractKey, { force: forceEx, mode: hostMode });
+        const curSlot = getHostSlot();
+        if (shouldRasterize && !state.disposed && curSlot.motionMode === 'static') {
           rasterizeStaticImageToBlobUrl(img, mediaKey);
         }
       });
@@ -2355,24 +2478,26 @@ export function buildInjectionExpression(initialPayload) {
     let sliderRaf = 0;
     let pendingSliderVars = Object.create(null);
 
-    function applySingleCssVar(key, val) {
+    function applySingleCssVar(key, val, targetMode = '') {
       const html = document.documentElement;
-      if (state.config && typeof state.config === 'object') {
-        state.config[key] = val;
-      }
+      const mode = targetMode === 'light' || targetMode === 'dark' ? targetMode : getEditMode();
+      applyLocalPatch({ [key]: val }, mode);
+      const affectsLiveSlot = !SLOT_KEY_SET.has(key) || mode === getHostColorMode() || Boolean(state.config?.shareWallpaperAcrossModes);
+      if (!affectsLiveSlot) return;
+      const hostSlot = getHostSlot();
       if (key === 'wallpaperOpacity') {
         html.style.setProperty('--gwt-wp-opacity', String(val));
       } else if (key === 'wallpaperDim') {
         html.style.setProperty('--gwt-wp-dim-pct', Math.round(val * 100) + '%');
       } else if (key === 'wallpaperBlur') {
         const px = Number(val || 0);
-        const userScale = Number(state.config?.wallpaperScale ?? 1);
+        const userScale = Number(hostSlot.wallpaperScale ?? 1);
         const effectiveScale = Math.round(userScale * (px > 0 ? 1.05 : 1) * 1000) / 1000;
         html.style.setProperty('--gwt-wp-blur', px + 'px');
         html.style.setProperty('--gwt-wp-filter', px > 0 ? 'blur(' + px + 'px)' : 'none');
         html.style.setProperty('--gwt-wp-scale', String(effectiveScale));
       } else if (key === 'wallpaperScale') {
-        const px = Number(state.config?.wallpaperBlur || 0);
+        const px = Number(hostSlot.wallpaperBlur || 0);
         const effectiveScale = Math.round(Number(val ?? 1) * (px > 0 ? 1.05 : 1) * 1000) / 1000;
         html.style.setProperty('--gwt-wp-scale', String(effectiveScale));
       } else if (key === 'wallpaperOffsetX') {
@@ -2400,33 +2525,39 @@ export function buildInjectionExpression(initialPayload) {
       }
     }
 
-    function previewSliderValue(key, val) {
-      state.config = { ...state.config, [key]: val };
-      pendingSliderVars[key] = val;
+    function previewSliderValue(key, val, targetMode = '') {
+      const mode = targetMode === 'light' || targetMode === 'dark' ? targetMode : getEditMode();
+      applyLocalPatch({ [key]: val }, mode);
+      pendingSliderVars[key] = { val, mode };
       if (sliderRaf) return;
       sliderRaf = requestAnimationFrame(() => {
         sliderRaf = 0;
         const batch = pendingSliderVars;
         pendingSliderVars = Object.create(null);
-        for (const [k, v] of Object.entries(batch)) {
-          applySingleCssVar(k, v);
+        for (const [k, item] of Object.entries(batch)) {
+          applySingleCssVar(k, item.val, item.mode);
         }
       });
     }
 
-    function persistSilentPatch(patch) {
+    function persistSilentPatch(patch, targetMode = '') {
+      const mode = targetMode === 'light' || targetMode === 'dark' ? targetMode : getEditMode();
       state.lastLocalCommitAt = Date.now();
-      state.config = { ...state.config, ...patch, updatedAt: state.lastLocalCommitAt };
+      applyLocalPatch(patch, mode);
+      if (state.config) state.config.updatedAt = state.lastLocalCommitAt;
+      const body = { ...patch, targetMode: mode };
       void apiFetch('/api/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
+        body: JSON.stringify(body),
       })
         .then((res) => {
           if (res.config) {
             state.config = res.config;
             state.lastLocalCommitAt = Math.max(state.lastLocalCommitAt, Number(res.config.updatedAt || 0));
           }
+          if (res.assets) state.assets = res.assets;
+          if (res.asset) state.asset = res.asset;
           if (res.themes) {
             state.themes = res.themes;
             applyAdaptivePaletteCss();
@@ -2435,25 +2566,29 @@ export function buildInjectionExpression(initialPayload) {
         .catch(() => {});
     }
 
-    function commitPatch(patch, immediate = false) {
+    function commitPatch(patch, immediate = false, targetMode = '') {
+      const mode = targetMode === 'light' || targetMode === 'dark' ? targetMode : getEditMode();
       state.lastLocalCommitAt = Date.now();
-      state.config = { ...state.config, ...patch, updatedAt: state.lastLocalCommitAt };
+      applyLocalPatch(patch, mode);
+      if (state.config) state.config.updatedAt = state.lastLocalCommitAt;
       state.errorMsg = '';
       applyCssVars();
       renderWallpaper();
       ensureTriggerButton();
 
+      const body = { ...patch, targetMode: mode };
       const run = async () => {
         try {
           const res = await apiFetch('/api/config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(patch),
+            body: JSON.stringify(body),
           });
           if (res.config) {
             state.config = res.config;
             state.lastLocalCommitAt = Math.max(state.lastLocalCommitAt, Number(res.config.updatedAt || 0));
           }
+          if (res.assets) state.assets = res.assets;
           if (res.asset) state.asset = res.asset;
           if (res.themes) state.themes = res.themes;
           if (res.userWallpapers) state.userWallpapers = res.userWallpapers;
@@ -2489,11 +2624,13 @@ export function buildInjectionExpression(initialPayload) {
         panelShadow = null;
         return;
       }
+      state.editMode = getHostColorMode();
       renderPanel();
       void apiFetch('/api/state')
         .then((res) => {
           if (state.isDragging || Date.now() - state.lastLocalCommitAt < 1500) return;
           if (res.config) state.config = res.config;
+          if (res.assets) state.assets = res.assets;
           if (res.asset) state.asset = res.asset;
           if (res.launcher) state.launcher = res.launcher;
           if (res.themes) state.themes = res.themes;
@@ -2520,15 +2657,19 @@ export function buildInjectionExpression(initialPayload) {
       }
     }
 
-    function currentWallpaperSupportsMotion() {
-      const cfg = state.config || {};
-      if (cfg.wallpaperMode === 'none') return false;
-      if (cfg.wallpaperMode === 'follow-native') {
-        const nativeSrc = state.lastNativeSrc || findNativeWallpaperSrc();
+    function currentWallpaperSupportsMotion(mode = '') {
+      const targetMode = mode === 'light' || mode === 'dark' ? mode : getEditMode();
+      const slot = getSlotConfigLocal(targetMode);
+      if (slot.wallpaperMode === 'none') return false;
+      if (slot.wallpaperMode === 'follow-native') {
+        const nativeSrc =
+          targetMode === getHostColorMode()
+            ? state.lastNativeSrc || findNativeWallpaperSrc()
+            : readCachedNativeSrc(targetMode);
         if (nativeSrc) return nativeWallpaperHasMotion(nativeSrc);
-        return Boolean(state.asset?.supportsMotion);
+        return Boolean(getAssetForMode(targetMode)?.supportsMotion);
       }
-      return Boolean(state.asset?.supportsMotion);
+      return Boolean(getAssetForMode(targetMode)?.supportsMotion);
     }
 
     function isLightHost() {
@@ -2596,13 +2737,17 @@ export function buildInjectionExpression(initialPayload) {
       const prevScrollTop = panelShadow.querySelector('.panel')?.scrollTop || 0;
 
       const cfg = state.config || {};
+      const hostMode = getHostColorMode();
+      const editMode = getEditMode();
+      const slot = getSlotConfigLocal(editMode);
+      const polarity = getPolarityStatus();
       const lightClass = isLightEffective() ? 'panel light' : 'panel';
 
       const presetsHtml = (state.presets || [])
         .map(
           (p) =>
             '<button class="preset-btn' +
-            (cfg.wallpaperMode === 'preset' && cfg.presetId === p.id ? ' active' : '') +
+            (slot.wallpaperMode === 'preset' && slot.presetId === p.id ? ' active' : '') +
             '" data-preset="' +
             escapeHtml(p.id) +
             '">' +
@@ -2614,7 +2759,7 @@ export function buildInjectionExpression(initialPayload) {
       const wpCardsHtml = (state.userWallpapers || [])
         .slice(0, 8)
         .map((w) => {
-          const isActive = cfg.wallpaperMode === 'custom' && cfg.customWallpaperPath === w.path;
+          const isActive = slot.wallpaperMode === 'custom' && slot.customWallpaperPath === w.path;
           const safeName = escapeHtml(w.name);
           const safePath = escapeHtml(w.path);
           const thumbUrl = escapeHtml(apiUrl('/api/wallpaper', { file: w.name, motion: 'static', v: w.mtimeMs || 0 }));
@@ -2669,33 +2814,51 @@ export function buildInjectionExpression(initialPayload) {
           : '') +
         '<div class="section">' +
         '<div class="section-title">壁纸来源</div>' +
+        '<div class="row" style="margin-bottom:8px"><span>深浅外观共用同一张壁纸</span><label class="switch"><input type="checkbox" id="gwt-share-wp"' +
+        (cfg.shareWallpaperAcrossModes ? ' checked' : '') +
+        '><span></span></label></div>' +
+        (!cfg.shareWallpaperAcrossModes
+          ? '<div class="seg">' +
+            '<button data-edit-slot="light"' +
+            (editMode === 'light' ? ' class="active"' : '') +
+            '>' +
+            (hostMode === 'light' ? '<span class="slot-dot"></span>' : '') +
+            '浅色外观</button>' +
+            '<button data-edit-slot="dark"' +
+            (editMode === 'dark' ? ' class="active"' : '') +
+            '>' +
+            (hostMode === 'dark' ? '<span class="slot-dot"></span>' : '') +
+            '深色外观</button>' +
+            '</div>'
+          : '') +
         '<div class="seg">' +
         '<button data-mode="follow-native"' +
-        (cfg.wallpaperMode === 'follow-native' ? ' class="active"' : '') +
+        (slot.wallpaperMode === 'follow-native' ? ' class="active"' : '') +
         '>跟随主题</button>' +
         '<button data-mode="preset"' +
-        (cfg.wallpaperMode === 'preset' ? ' class="active"' : '') +
+        (slot.wallpaperMode === 'preset' ? ' class="active"' : '') +
         '>内置预设</button>' +
         '<button data-mode="custom"' +
-        (cfg.wallpaperMode === 'custom' ? ' class="active"' : '') +
+        (slot.wallpaperMode === 'custom' ? ' class="active"' : '') +
         '>自定义</button>' +
         '<button data-mode="none"' +
-        (cfg.wallpaperMode === 'none' ? ' class="active"' : '') +
+        (slot.wallpaperMode === 'none' ? ' class="active"' : '') +
         '>关闭</button>' +
         '</div>' +
-        (cfg.wallpaperMode === 'preset' ? '<div class="preset-grid">' + presetsHtml + '</div>' : '') +
-        (cfg.wallpaperMode === 'custom'
+        (slot.wallpaperMode === 'preset' ? '<div class="preset-grid">' + presetsHtml + '</div>' : '') +
+        (slot.wallpaperMode === 'custom'
           ? '<button type="button" class="dropzone" id="gwt-dropzone">' +
             '<span>选择或拖入壁纸</span>' +
             '</button>' +
             '<input type="file" id="gwt-file-input" accept="image/*,video/mp4,video/webm,video/quicktime,video/ogg,video/x-matroska,.png,.jpg,.jpeg,.webp,.gif,.apng,.avif,.svg,.bmp,.mp4,.webm,.mov,.m4v,.ogv,.mkv" style="display:none"/>' +
             (wpCardsHtml ? '<div class="wp-grid">' + wpCardsHtml + '</div>' : '')
           : '') +
-        (currentWallpaperSupportsMotion() && (cfg.wallpaperMode !== 'custom' || Boolean(cfg.customWallpaperPath))
+        (currentWallpaperSupportsMotion(editMode) && (slot.wallpaperMode !== 'custom' || Boolean(slot.customWallpaperPath))
           ? '<div class="row" style="margin-top:8px"><span>动态效果</span><label class="switch"><input type="checkbox" id="gwt-motion"' +
-            (cfg.motionMode === 'dynamic' ? ' checked' : '') +
+            (slot.motionMode === 'dynamic' ? ' checked' : '') +
             '><span></span></label></div>'
           : '') +
+        (polarity.conflict && editMode === hostMode ? '<div class="conflict-tip">' + escapeHtml(polarity.reason) + '</div>' : '') +
         (state.errorMsg ? '<div class="status-msg">' + escapeHtml(state.errorMsg) + '</div>' : '') +
         '</div>' +
         '<div class="section">' +
@@ -2706,15 +2869,15 @@ export function buildInjectionExpression(initialPayload) {
         (cfg.autoThemeColor
           ? (() => {
               const swatches =
-                cfg.extractedPalette && Array.isArray(cfg.extractedPalette.swatches)
-                  ? cfg.extractedPalette.swatches
+                slot.extractedPalette && Array.isArray(slot.extractedPalette.swatches)
+                  ? slot.extractedPalette.swatches
                   : [];
-              const overrideUpper = String(cfg.accentOverride || '').toUpperCase();
+              const overrideUpper = String(slot.accentOverride || '').toUpperCase();
               const matchedIdx = overrideUpper
                 ? swatches.findIndex((h) => String(h).toUpperCase() === overrideUpper)
                 : 0;
               const isCustomAccent = Boolean(overrideUpper) && matchedIdx < 0;
-              const pickerVal = (cfg.accentOverride || cfg.extractedPalette?.primary || '#818CF8').toUpperCase();
+              const pickerVal = (slot.accentOverride || slot.extractedPalette?.primary || '#818CF8').toUpperCase();
               const hsv = hexToHsvLocal(pickerVal);
               const hueHex = hsvToHexLocal(hsv.h, 1, 1);
               const hasEyeDropper = typeof window.EyeDropper === 'function';
@@ -2777,44 +2940,44 @@ export function buildInjectionExpression(initialPayload) {
         '<div class="section-title">壁纸参数与构图</div>' +
         '<div class="seg">' +
         '<button data-fit="cover"' +
-        ((cfg.wallpaperFit || 'cover') === 'cover' ? ' class="active"' : '') +
+        ((slot.wallpaperFit || 'cover') === 'cover' ? ' class="active"' : '') +
         '>铺满</button>' +
         '<button data-fit="contain"' +
-        (cfg.wallpaperFit === 'contain' ? ' class="active"' : '') +
+        (slot.wallpaperFit === 'contain' ? ' class="active"' : '') +
         '>完整显示</button>' +
         '<button data-fit="fill"' +
-        (cfg.wallpaperFit === 'fill' ? ' class="active"' : '') +
+        (slot.wallpaperFit === 'fill' ? ' class="active"' : '') +
         '>拉伸</button>' +
         '</div>' +
         '<div class="slider-block"><div class="slider-head"><span>画面缩放</span><span class="slider-val" id="val-wp-scale">' +
-        Math.round((cfg.wallpaperScale ?? 1) * 100) +
+        Math.round((slot.wallpaperScale ?? 1) * 100) +
         '%</span></div><input type="range" id="rng-wp-scale" min="50" max="200" value="' +
-        Math.round((cfg.wallpaperScale ?? 1) * 100) +
+        Math.round((slot.wallpaperScale ?? 1) * 100) +
         '"></div>' +
         '<div class="slider-block"><div class="slider-head"><span>水平位置</span><span class="slider-val" id="val-wp-ox">' +
-        Number(cfg.wallpaperOffsetX || 0) +
+        Number(slot.wallpaperOffsetX || 0) +
         '%</span></div><input type="range" id="rng-wp-ox" min="-50" max="50" value="' +
-        Number(cfg.wallpaperOffsetX || 0) +
+        Number(slot.wallpaperOffsetX || 0) +
         '"></div>' +
         '<div class="slider-block"><div class="slider-head"><span>垂直位置</span><span class="slider-val" id="val-wp-oy">' +
-        Number(cfg.wallpaperOffsetY || 0) +
+        Number(slot.wallpaperOffsetY || 0) +
         '%</span></div><input type="range" id="rng-wp-oy" min="-50" max="50" value="' +
-        Number(cfg.wallpaperOffsetY || 0) +
+        Number(slot.wallpaperOffsetY || 0) +
         '"></div>' +
         '<div class="slider-block"><div class="slider-head"><span>壁纸透明度</span><span class="slider-val" id="val-wp-op">' +
-        Math.round((1 - (cfg.wallpaperOpacity ?? 0.85)) * 100) +
+        Math.round((1 - (slot.wallpaperOpacity ?? 0.85)) * 100) +
         '%</span></div><input type="range" id="rng-wp-op" min="0" max="100" value="' +
-        Math.round((1 - (cfg.wallpaperOpacity ?? 0.85)) * 100) +
+        Math.round((1 - (slot.wallpaperOpacity ?? 0.85)) * 100) +
         '"></div>' +
         '<div class="slider-block"><div class="slider-head"><span>背景压暗</span><span class="slider-val" id="val-wp-dim">' +
-        Math.round((cfg.wallpaperDim ?? 0.14) * 100) +
+        Math.round((slot.wallpaperDim ?? 0.14) * 100) +
         '%</span></div><input type="range" id="rng-wp-dim" min="0" max="100" value="' +
-        Math.round((cfg.wallpaperDim ?? 0.14) * 100) +
+        Math.round((slot.wallpaperDim ?? 0.14) * 100) +
         '"></div>' +
         '<div class="slider-block"><div class="slider-head"><span>壁纸模糊</span><span class="slider-val" id="val-wp-blur">' +
-        Number(cfg.wallpaperBlur || 0) +
+        Number(slot.wallpaperBlur || 0) +
         'px</span></div><input type="range" id="rng-wp-blur" min="0" max="36" value="' +
-        Number(cfg.wallpaperBlur || 0) +
+        Number(slot.wallpaperBlur || 0) +
         '"></div>' +
         '</div>' +
         '<div class="section">' +
@@ -2888,6 +3051,17 @@ export function buildInjectionExpression(initialPayload) {
         }
       });
       $('#gwt-enabled')?.addEventListener('change', (e) => commitPatch({ enabled: e.target.checked }, true));
+      $('#gwt-share-wp')?.addEventListener('change', (e) => {
+        commitPatch({ shareWallpaperAcrossModes: e.target.checked }, true, editMode);
+        renderPanel();
+      });
+      panelShadow.querySelectorAll('[data-edit-slot]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.editMode = btn.dataset.editSlot === 'light' ? 'light' : 'dark';
+          state.pickerOpen = false;
+          renderPanel();
+        });
+      });
       $('#gwt-auto-color')?.addEventListener('change', (e) => {
         if (!e.target.checked) state.pickerOpen = false;
         commitPatch({ autoThemeColor: e.target.checked }, true);
@@ -2896,7 +3070,7 @@ export function buildInjectionExpression(initialPayload) {
       panelShadow.querySelectorAll('[data-swatch]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.pickerOpen = false;
-          commitPatch({ accentOverride: btn.dataset.swatch || '', autoThemeColor: true }, true);
+          commitPatch({ accentOverride: btn.dataset.swatch || '', autoThemeColor: true }, true, editMode);
           renderPanel();
         });
       });
@@ -2912,7 +3086,7 @@ export function buildInjectionExpression(initialPayload) {
         const prevEl = $('#gwt-cp-preview');
         const hexEl = $('#gwt-cp-hex');
         const coreEl = $('#gwt-picker-core');
-        let curHsv = hexToHsvLocal(cfg.accentOverride || cfg.extractedPalette?.primary || '#818CF8');
+        let curHsv = hexToHsvLocal(slot.accentOverride || slot.extractedPalette?.primary || '#818CF8');
 
         const syncPickerUi = (commit) => {
           const hex = hsvToHexLocal(curHsv.h, curHsv.s, curHsv.v);
@@ -2931,7 +3105,7 @@ export function buildInjectionExpression(initialPayload) {
           if (coreEl) coreEl.style.background = hex;
           if (hexEl && panelShadow.activeElement !== hexEl) hexEl.value = hex;
           if (commit) {
-            commitPatch({ accentOverride: hex, autoThemeColor: true }, true);
+            commitPatch({ accentOverride: hex, autoThemeColor: true }, true, editMode);
           }
         };
 
@@ -3008,15 +3182,15 @@ export function buildInjectionExpression(initialPayload) {
       panelShadow.querySelectorAll('[data-mode]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.pendingForceExtract = true;
-          state.lastExtractedKey = '';
-          commitPatch({ wallpaperMode: btn.dataset.mode }, true);
+          state.lastExtractedKeyByMode[editMode] = '';
+          commitPatch({ wallpaperMode: btn.dataset.mode }, true, editMode);
           renderPanel();
         });
       });
 
       panelShadow.querySelectorAll('[data-fit]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          commitPatch({ wallpaperFit: btn.dataset.fit }, true);
+          commitPatch({ wallpaperFit: btn.dataset.fit }, true, editMode);
           renderPanel();
         });
       });
@@ -3024,7 +3198,7 @@ export function buildInjectionExpression(initialPayload) {
       panelShadow.querySelectorAll('[data-preset]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.pendingForceExtract = true;
-          state.lastExtractedKey = '';
+          state.lastExtractedKeyByMode[editMode] = '';
           commitPatch(
             {
               wallpaperMode: 'preset',
@@ -3034,14 +3208,15 @@ export function buildInjectionExpression(initialPayload) {
               wallpaperOffsetX: 0,
               wallpaperOffsetY: 0,
             },
-            true
+            true,
+            editMode
           );
           renderPanel();
         });
       });
 
       $('#gwt-motion')?.addEventListener('change', (e) => {
-        commitPatch({ motionMode: e.target.checked ? 'dynamic' : 'static' }, true);
+        commitPatch({ motionMode: e.target.checked ? 'dynamic' : 'static' }, true, editMode);
       });
 
       const uploadWallpaperFile = async (file) => {
@@ -3053,15 +3228,17 @@ export function buildInjectionExpression(initialPayload) {
             headers: {
               'Content-Type': 'application/octet-stream',
               'X-Filename': encodeURIComponent(file.name),
+              'X-Target-Mode': editMode,
             },
             body: buf,
           });
           if (res.config) state.config = res.config;
+          if (res.assets) state.assets = res.assets;
           if (res.asset) state.asset = res.asset;
           if (res.themes) state.themes = res.themes;
           if (res.userWallpapers) state.userWallpapers = res.userWallpapers;
           state.pendingForceExtract = true;
-          state.lastExtractedKey = '';
+          state.lastExtractedKeyByMode[editMode] = '';
           state.errorMsg = '';
           applyCssVars();
           renderWallpaper();
@@ -3094,7 +3271,7 @@ export function buildInjectionExpression(initialPayload) {
       panelShadow.querySelectorAll('[data-use-path]').forEach((el) => {
         el.addEventListener('click', () => {
           state.pendingForceExtract = true;
-          state.lastExtractedKey = '';
+          state.lastExtractedKeyByMode[editMode] = '';
           commitPatch(
             {
               wallpaperMode: 'custom',
@@ -3104,7 +3281,8 @@ export function buildInjectionExpression(initialPayload) {
               wallpaperOffsetX: 0,
               wallpaperOffsetY: 0,
             },
-            true
+            true,
+            editMode
           );
         });
       });
@@ -3190,9 +3368,10 @@ export function buildInjectionExpression(initialPayload) {
         try {
           const res = await apiFetch('/api/reset', { method: 'POST' });
           if (res.config) state.config = res.config;
+          if (res.assets) state.assets = res.assets;
           if (res.asset) state.asset = res.asset;
           if (res.themes) state.themes = res.themes;
-          state.lastExtractedKey = '';
+          state.lastExtractedKeyByMode = { dark: '', light: '' };
           applyCssVars();
           renderWallpaper();
           renderPanel();
@@ -3216,7 +3395,7 @@ export function buildInjectionExpression(initialPayload) {
       else html.removeAttribute('data-agy-gwt-hidden');
       const v = document.querySelector('#' + WP_ROOT_ID + ' video');
       if (!v) return;
-      if (document.hidden || state.config?.motionMode === 'static') {
+      if (document.hidden || getHostSlot().motionMode === 'static') {
         try { v.pause(); } catch {}
       } else {
         v.play().catch(() => {});
@@ -3280,10 +3459,11 @@ export function buildInjectionExpression(initialPayload) {
         if (state.disposed || document.hidden) return;
         syncRouteState();
         syncSidebarBackdropMetrics();
+        const hostSlot = getHostSlot();
         const missingRoot =
-          state.config.enabled && state.config.wallpaperMode !== 'none' && !document.getElementById(WP_ROOT_ID);
+          state.config.enabled && hostSlot.wallpaperMode !== 'none' && !document.getElementById(WP_ROOT_ID);
         const missingTrigger = state.config.showTopbarButton && !document.getElementById(TRIGGER_ID);
-        const liveNative = state.config.wallpaperMode === 'follow-native' ? findNativeWallpaperSrc() : '';
+        const liveNative = hostSlot.wallpaperMode === 'follow-native' ? findNativeWallpaperSrc() : '';
         const nativeChanged = Boolean(liveNative && liveNative !== state.lastNativeSrc);
         if (missingRoot || missingTrigger || nativeChanged) {
           syncAll();
@@ -3497,8 +3677,8 @@ export function buildInjectionExpression(initialPayload) {
           syncBrowserHoleClip();
         }
         if (lightChanged) {
-          syncHostColorMode();
-          applyLiquidGlassTokens();
+          state.editMode = getHostColorMode();
+          applyCssVars();
           renderWallpaper();
           if (state.panelOpen && !state.isDragging) renderPanel();
         }
@@ -3528,6 +3708,7 @@ export function buildInjectionExpression(initialPayload) {
         if (nextPayload.bridgePort) state.bridgePort = nextPayload.bridgePort;
         if (nextPayload.bridgeToken) state.bridgeToken = nextPayload.bridgeToken;
         if (nextPayload.config) state.config = nextPayload.config;
+        if (nextPayload.assets) state.assets = nextPayload.assets;
         if (nextPayload.asset) state.asset = nextPayload.asset;
         if (nextPayload.themes) state.themes = nextPayload.themes;
         if (nextPayload.presets) state.presets = nextPayload.presets;

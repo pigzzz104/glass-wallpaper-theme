@@ -116,7 +116,8 @@ function printHelp() {
 async function main() {
   const argv = process.argv.slice(2);
   const asJson = argv.includes('--json');
-  const args = argv.filter((a) => a !== '--json');
+  const targetMode = argv.includes('--light') ? 'light' : 'dark';
+  const args = argv.filter((a) => a !== '--json' && a !== '--light' && a !== '--dark');
   const cmd = args[0] || 'status';
 
   if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
@@ -277,8 +278,11 @@ async function main() {
     throw new Error(`未知命令: ${cmd}`);
   }
 
-  const saved = saveConfig(patch);
-  const { config: next } = syncAdaptiveThemesFromConfig(saved, { tryExtractSvg: cmd === 'wallpaper' });
+  const saved = saveConfig(patch, { targetMode });
+  const { config: next } = syncAdaptiveThemesFromConfig(saved, {
+    tryExtractSvg: cmd === 'wallpaper',
+    targetMode: saved.shareWallpaperAcrossModes ? '' : targetMode,
+  });
   const daemon = await notifyOrEnsureDaemon();
   console.log(JSON.stringify({ ok: true, config: next, daemon }, null, 2));
 }

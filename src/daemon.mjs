@@ -10,7 +10,7 @@ import {
   listPresets,
   listUserWallpapers,
   loadConfig,
-  resolveActiveWallpaperAsset,
+  resolveActiveWallpaperAssets,
   syncAdaptiveThemesFromConfig,
 } from './config-store.mjs';
 import { BUNDLE_VERSION, buildDisposeExpression, buildInjectionExpression, buildPushStateExpression } from './page-bundle.mjs';
@@ -190,19 +190,21 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
 
   function buildPayload() {
     const config = loadConfig();
-    const asset = resolveActiveWallpaperAsset(config);
+    const assets = resolveActiveWallpaperAssets(config);
     return {
       bundleVersion: BUNDLE_VERSION,
       bridgePort: bridge.port,
       bridgeToken: bridge.token,
       config,
-      asset,
+      asset: assets.dark,
+      assets,
       themes: getThemesForConfig(config),
       presets: listPresets().map((p) => ({
         id: p.id,
         label: p.label,
         group: p.group,
         supportsDynamic: p.supportsDynamic,
+        supportsLightVariant: Boolean(p.supportsLightVariant),
       })),
       userWallpapers: listUserWallpapers(),
     };

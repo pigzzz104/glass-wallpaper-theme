@@ -8,11 +8,13 @@ import {
   adjustSvgFit,
   deleteUserWallpaperFile,
   freezeSvgAnimations,
+  getSlotConfig,
   listPresets,
   listUserWallpapers,
   loadConfig,
   prepareUserWallpaperTarget,
   resolveActiveWallpaperAsset,
+  resolvePresetPath,
   saveConfig,
   syncAdaptiveThemesFromConfig,
 } from './config-store.mjs';
@@ -56,7 +58,7 @@ function applyCors(res, origin) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Gwt-Token, X-Filename');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Gwt-Token, X-Filename, X-Target-Mode');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
   res.setHeader('Cache-Control', 'no-store');
 }
@@ -392,9 +394,11 @@ export async function startBridgeServer({
 
     if (method === 'GET' && pathname === '/api/wallpaper') {
       const cfg = loadConfig();
+      const appearance = url.searchParams.get('mode') === 'light' ? 'light' : 'dark';
+      const slot = getSlotConfig(cfg, appearance);
       const motionOverride = url.searchParams.get('motion');
       const effectiveMotion =
-        motionOverride === 'static' || motionOverride === 'dynamic' ? motionOverride : cfg.motionMode;
+        motionOverride === 'static' || motionOverride === 'dynamic' ? motionOverride : slot.motionMode;
       const presetOverride = url.searchParams.get('preset');
       const userFile = url.searchParams.get('file');
       let targetPath = '';
@@ -407,15 +411,15 @@ export async function startBridgeServer({
       } else if (presetOverride) {
         const preset = listPresets().find((p) => p.id === presetOverride);
         if (preset) {
-          targetPath = effectiveMotion === 'static' ? preset.staticPath : preset.dynamicPath;
+          targetPath = resolvePresetPath(preset, { mode: appearance, motion: effectiveMotion });
         }
       } else {
-        const asset = resolveActiveWallpaperAsset({ ...cfg, motionMode: effectiveMotion });
+        const asset = resolveActiveWallpaperAsset(cfg, appearance, effectiveMotion);
         targetPath = asset.path;
       }
 
       const freezeSvg = effectiveMotion === 'static' && extname(targetPath).toLowerCase() === '.svg';
-      const svgFit = url.searchParams.get('fit') || cfg.wallpaperFit || 'cover';
+      const svgFit = url.searchParams.get('fit') || slot.wallpaperFit || 'cover';
       const immutableHint = Boolean(url.searchParams.get('v') || url.searchParams.get('k'));
       streamMediaFile(req, res, targetPath, { freezeSvg, svgFit, immutableHint });
       return;
@@ -475,7 +479,9 @@ export async function startBridgeServer({
       try {
         const buf = await readBodyBuffer(req, MAX_JSON_BODY);
         const body = buf.length ? JSON.parse(buf.toString('utf8')) : {};
+        const targetMode = body.mode === 'light' ? 'light' : 'dark';
         const cur = loadConfig();
+        const curSlot = getSlotConfig(cur, targetMode);
         const nextPalette = {
           primary: body.primary,
           secondary: body.secondary,
@@ -485,13 +491,13 @@ export async function startBridgeServer({
           tone: body.tone === 'light' ? 'light' : body.tone === 'dark' ? 'dark' : '',
         };
         const sameKey =
-          cur.extractedPalette?.sourceKey === nextPalette.sourceKey &&
-          cur.extractedPalette?.primary === nextPalette.primary &&
-          cur.extractedPalette?.secondary === nextPalette.secondary &&
-          cur.extractedPalette?.tone === nextPalette.tone;
+          curSlot.extractedPalette?.sourceKey === nextPalette.sourceKey &&
+          curSlot.extractedPalette?.primary === nextPalette.primary &&
+          curSlot.extractedPalette?.secondary === nextPalette.secondary &&
+          curSlot.extractedPalette?.tone === nextPalette.tone;
         const next = sameKey
           ? cur
-          : saveConfig({ extractedPalette: nextPalette }, { preserveUpdatedAt: true });
+          : saveConfig({ extractedPalette: nextPalette }, { preserveUpdatedAt: true, targetMode });
         const { themes } = syncAdaptiveThemesFromConfig(next);
         sendJson(res, 200, { ok: true, config: next, themes });
       } catch (err) {
@@ -526,8 +532,11 @@ export async function startBridgeServer({
 
     if (method === 'POST' && pathname === '/api/pick-file') {
       try {
+        const buf = await readBodyBuffer(req, MAX_JSON_BODY);
+        const body = buf.length ? JSON.parse(buf.toString('utf8')) : {};
+        const targetMode = body.targetMode === 'light' ? 'light' : 'dark';
         const picked = await pickLocalWallpaperFile();
-        const out = applyPickedWallpaperPath(picked);
+        const out = applyPickedWallpaperPath(picked, { targetMode });
         if (!out.cancelled && typeof onConfigChanged === 'function') {
           void onConfigChanged(out.config);
         }
@@ -541,16 +550,17 @@ export async function startBridgeServer({
     if (method === 'POST' && pathname === '/api/upload') {
       try {
         const contentType = String(req.headers['content-type'] || '').toLowerCase();
+        const headerTargetMode = req.headers['x-target-mode'] === 'light' ? 'light' : 'dark';
         let out = null;
 
         if (contentType.includes('application/json')) {
           const buf = await readBodyBuffer(req, MAX_UPLOAD_BODY);
           const body = JSON.parse(buf.toString('utf8'));
-          out = applyBase64Upload(body);
+          out = applyBase64Upload({ ...body, targetMode: body.targetMode || headerTargetMode });
         } else {
           const filename = decodeURIComponent(String(req.headers['x-filename'] || 'wallpaper.png'));
           const saved = await streamRequestToUserWallpaper(req, filename, MAX_UPLOAD_BODY);
-          out = applySavedWallpaperAsset(saved);
+          out = applySavedWallpaperAsset(saved, { targetMode: headerTargetMode });
         }
 
         if (typeof onConfigChanged === 'function') {

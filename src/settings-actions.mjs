@@ -8,7 +8,7 @@ import {
   listUserWallpapers,
   loadConfig,
   mediaFileSupportsMotion,
-  resolveActiveWallpaperAsset,
+  resolveActiveWallpaperAssets,
   saveConfig,
   saveUserWallpaperFile,
   syncAdaptiveThemesFromConfig,
@@ -21,15 +21,18 @@ export function buildPublicPresets() {
     label: p.label,
     group: p.group,
     supportsDynamic: p.supportsDynamic,
+    supportsLightVariant: Boolean(p.supportsLightVariant),
   }));
 }
 
 export function buildSettingsState({ launcher = null, status = null } = {}) {
   const config = loadConfig();
+  const assets = resolveActiveWallpaperAssets(config);
   return {
     ok: true,
     config,
-    asset: resolveActiveWallpaperAsset(config),
+    asset: assets.dark,
+    assets,
     ...(launcher ? { launcher } : {}),
     themes: getThemesForConfig(config),
     presets: buildPublicPresets(),
@@ -47,6 +50,7 @@ const FULL_BLEED_COMPOSITION = {
 
 export function applyConfigPatch(rawBody) {
   const body = rawBody && typeof rawBody === 'object' ? { ...rawBody } : {};
+  const targetMode = body.targetMode === 'light' ? 'light' : 'dark';
   const hasExplicitComposition =
     Object.prototype.hasOwnProperty.call(body, 'wallpaperFit') ||
     Object.prototype.hasOwnProperty.call(body, 'wallpaperScale') ||
@@ -80,26 +84,33 @@ export function applyConfigPatch(rawBody) {
     Object.assign(body, FULL_BLEED_COMPOSITION);
   }
 
-  const savedCfg = saveConfig(body);
+  const savedCfg = saveConfig(body, { targetMode });
   const touchedThemeOrWallpaper =
     Object.prototype.hasOwnProperty.call(body, 'wallpaperMode') ||
     Object.prototype.hasOwnProperty.call(body, 'presetId') ||
     Object.prototype.hasOwnProperty.call(body, 'customWallpaperPath') ||
     Object.prototype.hasOwnProperty.call(body, 'accentOverride') ||
-    Object.prototype.hasOwnProperty.call(body, 'autoThemeColor');
+    Object.prototype.hasOwnProperty.call(body, 'autoThemeColor') ||
+    Object.prototype.hasOwnProperty.call(body, 'shareWallpaperAcrossModes');
   const touchedWallpaper =
     Object.prototype.hasOwnProperty.call(body, 'wallpaperMode') ||
     Object.prototype.hasOwnProperty.call(body, 'presetId') ||
-    Object.prototype.hasOwnProperty.call(body, 'customWallpaperPath');
+    Object.prototype.hasOwnProperty.call(body, 'customWallpaperPath') ||
+    Object.prototype.hasOwnProperty.call(body, 'shareWallpaperAcrossModes');
 
   const { config: next, themes } = touchedThemeOrWallpaper
-    ? syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: touchedWallpaper })
+    ? syncAdaptiveThemesFromConfig(savedCfg, {
+        tryExtractSvg: touchedWallpaper,
+        targetMode: savedCfg.shareWallpaperAcrossModes ? '' : targetMode,
+      })
     : { config: savedCfg, themes: getThemesForConfig(savedCfg) };
 
+  const assets = resolveActiveWallpaperAssets(next);
   return {
     ok: true,
     config: next,
-    asset: resolveActiveWallpaperAsset(next),
+    asset: assets[targetMode],
+    assets,
     themes,
     userWallpapers: listUserWallpapers(),
   };
@@ -108,25 +119,35 @@ export function applyConfigPatch(rawBody) {
 export function resetSettingsConfig() {
   const savedCfg = saveConfig({}, { replace: true });
   const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: true });
+  const assets = resolveActiveWallpaperAssets(next);
   return {
     ok: true,
     config: next,
-    asset: resolveActiveWallpaperAsset(next),
+    asset: assets.dark,
+    assets,
     themes,
     userWallpapers: listUserWallpapers(),
   };
 }
 
-export function applySavedWallpaperAsset(saved) {
+export function applySavedWallpaperAsset(saved, { targetMode = 'dark' } = {}) {
+  const mode = targetMode === 'light' ? 'light' : 'dark';
   const autoDynamic = mediaFileSupportsMotion(saved.path);
-  const savedCfg = saveConfig({
-    wallpaperMode: 'custom',
-    customWallpaperPath: saved.path,
-    motionMode: autoDynamic ? 'dynamic' : 'static',
-    extendSidebar: true,
-    ...FULL_BLEED_COMPOSITION,
+  const savedCfg = saveConfig(
+    {
+      wallpaperMode: 'custom',
+      customWallpaperPath: saved.path,
+      motionMode: autoDynamic ? 'dynamic' : 'static',
+      extendSidebar: true,
+      ...FULL_BLEED_COMPOSITION,
+    },
+    { targetMode: mode }
+  );
+  const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, {
+    tryExtractSvg: true,
+    targetMode: savedCfg.shareWallpaperAcrossModes ? '' : mode,
   });
-  const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: true });
+  const assets = resolveActiveWallpaperAssets(next);
   return {
     ok: true,
     saved: {
@@ -135,21 +156,23 @@ export function applySavedWallpaperAsset(saved) {
     },
     config: next,
     themes,
-    asset: resolveActiveWallpaperAsset(next),
+    asset: assets[mode],
+    assets,
     userWallpapers: listUserWallpapers(),
   };
 }
 
-export function applyBase64Upload({ filename = 'wallpaper.png', dataBase64 = '' } = {}) {
+export function applyBase64Upload({ filename = 'wallpaper.png', dataBase64 = '', targetMode = 'dark' } = {}) {
   const b64 = String(dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
   const saved = saveUserWallpaperFile(String(filename || 'wallpaper.png'), Buffer.from(b64, 'base64'));
-  return applySavedWallpaperAsset(saved);
+  return applySavedWallpaperAsset(saved, { targetMode });
 }
 
-export function applyPickedWallpaperPath(picked) {
+export function applyPickedWallpaperPath(picked, { targetMode = 'dark' } = {}) {
   if (!picked) {
     return { ok: true, cancelled: true, path: '' };
   }
+  const mode = targetMode === 'light' ? 'light' : 'dark';
   const ext = extname(picked).toLowerCase();
   if (!ALL_WALLPAPER_EXTENSIONS.has(ext)) {
     const err = new Error(`不支持的壁纸格式：${ext}`);
@@ -158,14 +181,21 @@ export function applyPickedWallpaperPath(picked) {
   }
   const pickedKind = detectMediaKind(picked);
   const autoDynamic = mediaFileSupportsMotion(picked);
-  const savedCfg = saveConfig({
-    wallpaperMode: 'custom',
-    customWallpaperPath: picked,
-    motionMode: autoDynamic ? 'dynamic' : 'static',
-    extendSidebar: true,
-    ...FULL_BLEED_COMPOSITION,
+  const savedCfg = saveConfig(
+    {
+      wallpaperMode: 'custom',
+      customWallpaperPath: picked,
+      motionMode: autoDynamic ? 'dynamic' : 'static',
+      extendSidebar: true,
+      ...FULL_BLEED_COMPOSITION,
+    },
+    { targetMode: mode }
+  );
+  const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, {
+    tryExtractSvg: true,
+    targetMode: savedCfg.shareWallpaperAcrossModes ? '' : mode,
   });
-  const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: true });
+  const assets = resolveActiveWallpaperAssets(next);
   return {
     ok: true,
     cancelled: false,
@@ -173,7 +203,8 @@ export function applyPickedWallpaperPath(picked) {
     kind: pickedKind,
     config: next,
     themes,
-    asset: resolveActiveWallpaperAsset(next),
+    asset: assets[mode],
+    assets,
     userWallpapers: listUserWallpapers(),
   };
 }

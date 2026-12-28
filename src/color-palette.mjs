@@ -428,17 +428,35 @@ export function extractPaletteFromSvgFile(svgPath) {
   }
 }
 
-export function writeAdaptiveThemeFiles(extracted, accentOverride = '') {
-  const effectivePrimary =
-    accentOverride && HEX6_RE.test(accentOverride)
-      ? normalizeHex6(accentOverride)
-      : normalizeHex6(extracted?.primary || '#818CF8');
-  const pair = buildAdaptiveThemePair({
-    primaryHex: effectivePrimary,
-    secondaryHex: extracted?.secondary || '',
-    baseHex: extracted?.base || effectivePrimary,
+export function buildAdaptiveThemesFromSlots({ dark = {}, light = {} } = {}) {
+  const darkPrimary =
+    dark.accentOverride && HEX6_RE.test(dark.accentOverride)
+      ? normalizeHex6(dark.accentOverride)
+      : normalizeHex6(dark.extractedPalette?.primary || '#EC4899');
+  const lightPrimary =
+    light.accentOverride && HEX6_RE.test(light.accentOverride)
+      ? normalizeHex6(light.accentOverride)
+      : normalizeHex6(light.extractedPalette?.primary || '#818CF8');
+
+  const darkPair = buildAdaptiveThemePair({
+    primaryHex: darkPrimary,
+    secondaryHex: dark.extractedPalette?.secondary || '',
+    baseHex: dark.extractedPalette?.base || darkPrimary,
+  });
+  const lightPair = buildAdaptiveThemePair({
+    primaryHex: lightPrimary,
+    secondaryHex: light.extractedPalette?.secondary || '',
+    baseHex: light.extractedPalette?.base || lightPrimary,
   });
 
+  return {
+    dark: darkPair.dark,
+    light: lightPair.light,
+  };
+}
+
+export function writeAdaptiveThemePair(pair) {
+  if (!pair?.dark || !pair?.light) return pair;
   try {
     mkdirSync(THEMES_DIR, { recursive: true });
     for (const [filePath, data] of [
@@ -470,4 +488,17 @@ export function writeAdaptiveThemeFiles(extracted, accentOverride = '') {
   }
 
   return pair;
+}
+
+export function writeAdaptiveThemeFiles(extracted, accentOverride = '') {
+  const effectivePrimary =
+    accentOverride && HEX6_RE.test(accentOverride)
+      ? normalizeHex6(accentOverride)
+      : normalizeHex6(extracted?.primary || '#818CF8');
+  const pair = buildAdaptiveThemePair({
+    primaryHex: effectivePrimary,
+    secondaryHex: extracted?.secondary || '',
+    baseHex: extracted?.base || effectivePrimary,
+  });
+  return writeAdaptiveThemePair(pair);
 }

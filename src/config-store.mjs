@@ -21,10 +21,10 @@ import {
   resolveGeminiBaseDir,
 } from './paths.mjs';
 import {
-  buildAdaptiveThemePair,
+  buildAdaptiveThemesFromSlots,
   extractPaletteFromSvgFile,
   normalizeHex6,
-  writeAdaptiveThemeFiles,
+  writeAdaptiveThemePair,
 } from './color-palette.mjs';
 
 export const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogv', '.mkv']);
@@ -54,8 +54,23 @@ export const MIME_BY_EXT = {
   '.mkv': 'video/x-matroska',
 };
 
-export const DEFAULT_CONFIG = Object.freeze({
-  enabled: true,
+export const SLOT_KEYS = Object.freeze([
+  'wallpaperMode',
+  'presetId',
+  'customWallpaperPath',
+  'motionMode',
+  'wallpaperOpacity',
+  'wallpaperBlur',
+  'wallpaperDim',
+  'wallpaperFit',
+  'wallpaperScale',
+  'wallpaperOffsetX',
+  'wallpaperOffsetY',
+  'accentOverride',
+  'extractedPalette',
+]);
+
+export const DEFAULT_DARK_SLOT = Object.freeze({
   wallpaperMode: 'follow-native',
   presetId: 'aurora-nebula',
   customWallpaperPath: '',
@@ -67,6 +82,48 @@ export const DEFAULT_CONFIG = Object.freeze({
   wallpaperScale: 1,
   wallpaperOffsetX: 0,
   wallpaperOffsetY: 0,
+  accentOverride: '',
+  extractedPalette: {
+    primary: '#EC4899',
+    secondary: '#38BDF8',
+    base: '#1E2035',
+    swatches: ['#EC4899', '#818CF8', '#38BDF8', '#F59E0B', '#A855F7'],
+    sourceKey: '',
+    tone: 'dark',
+  },
+});
+
+export const DEFAULT_LIGHT_SLOT = Object.freeze({
+  wallpaperMode: 'follow-native',
+  presetId: 'aurora-nebula',
+  customWallpaperPath: '',
+  motionMode: 'static',
+  wallpaperOpacity: 0.88,
+  wallpaperBlur: 0,
+  wallpaperDim: 0.04,
+  wallpaperFit: 'cover',
+  wallpaperScale: 1,
+  wallpaperOffsetX: 0,
+  wallpaperOffsetY: 0,
+  accentOverride: '',
+  extractedPalette: {
+    primary: '#6366F1',
+    secondary: '#0EA5E9',
+    base: '#EEF2FA',
+    swatches: ['#6366F1', '#EC4899', '#0EA5E9', '#8B5CF6', '#F59E0B'],
+    sourceKey: '',
+    tone: 'light',
+  },
+});
+
+export const DEFAULT_CONFIG = Object.freeze({
+  enabled: true,
+  shareWallpaperAcrossModes: false,
+  ...DEFAULT_DARK_SLOT,
+  modes: {
+    dark: DEFAULT_DARK_SLOT,
+    light: DEFAULT_LIGHT_SLOT,
+  },
   extendSidebar: true,
   sidebarOpacity: 0.22,
   sidebarBlur: 6,
@@ -78,15 +135,6 @@ export const DEFAULT_CONFIG = Object.freeze({
   specularIntensity: 0.75,
   glassSaturation: 0.45,
   autoThemeColor: true,
-  accentOverride: '',
-  extractedPalette: {
-    primary: '#EC4899',
-    secondary: '#38BDF8',
-    base: '#1E2035',
-    swatches: ['#EC4899', '#818CF8', '#38BDF8', '#F59E0B', '#A855F7'],
-    sourceKey: '',
-    tone: 'dark',
-  },
   showTopbarButton: true,
   updatedAt: 0,
 });
@@ -102,23 +150,23 @@ function roundTo(val, digits = 2) {
   return Math.round(val * p) / p;
 }
 
-function normalizePalette(raw) {
+function normalizePalette(raw, fallbackPalette = DEFAULT_DARK_SLOT.extractedPalette) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const swatches = Array.isArray(src.swatches)
     ? src.swatches
         .map((c) => (/^#?[0-9a-f]{3,6}$/i.test(String(c || '').trim()) ? normalizeHex6(c) : ''))
         .filter(Boolean)
         .slice(0, 6)
-    : DEFAULT_CONFIG.extractedPalette.swatches;
+    : fallbackPalette.swatches;
   const primary = /^#?[0-9a-f]{3,6}$/i.test(String(src.primary || '').trim())
     ? normalizeHex6(src.primary)
-    : swatches[0] || DEFAULT_CONFIG.extractedPalette.primary;
+    : swatches[0] || fallbackPalette.primary;
   const secondary = /^#?[0-9a-f]{3,6}$/i.test(String(src.secondary || '').trim())
     ? normalizeHex6(src.secondary)
-    : swatches[1] || DEFAULT_CONFIG.extractedPalette.secondary;
+    : swatches[1] || fallbackPalette.secondary;
   const base = /^#?[0-9a-f]{3,6}$/i.test(String(src.base || '').trim())
     ? normalizeHex6(src.base)
-    : DEFAULT_CONFIG.extractedPalette.base;
+    : fallbackPalette.base;
   const tone = src.tone === 'light' ? 'light' : src.tone === 'dark' ? 'dark' : '';
   return {
     primary,
@@ -130,36 +178,102 @@ function normalizePalette(raw) {
   };
 }
 
-export function normalizeConfig(raw) {
+export function normalizeSlotConfig(raw, mode = 'dark') {
+  const fallback = mode === 'light' ? DEFAULT_LIGHT_SLOT : DEFAULT_DARK_SLOT;
   const src = raw && typeof raw === 'object' ? raw : {};
   const wallpaperMode = ['follow-native', 'preset', 'custom', 'none'].includes(src.wallpaperMode)
     ? src.wallpaperMode
-    : DEFAULT_CONFIG.wallpaperMode;
+    : fallback.wallpaperMode;
   const motionMode =
     src.motionMode === 'dynamic'
       ? 'dynamic'
       : src.motionMode === 'static'
         ? 'static'
-        : DEFAULT_CONFIG.motionMode;
+        : fallback.motionMode;
   const wallpaperFit = ['cover', 'contain', 'fill'].includes(src.wallpaperFit)
     ? src.wallpaperFit
-    : DEFAULT_CONFIG.wallpaperFit;
+    : fallback.wallpaperFit;
   const rawAccent = String(src.accentOverride || '').trim();
   const accentOverride = /^#?[0-9a-f]{3,6}$/i.test(rawAccent) ? normalizeHex6(rawAccent) : '';
 
   return {
-    enabled: src.enabled !== false,
     wallpaperMode,
-    presetId: String(src.presetId || DEFAULT_CONFIG.presetId).trim() || DEFAULT_CONFIG.presetId,
+    presetId: String(src.presetId || fallback.presetId).trim() || fallback.presetId,
     customWallpaperPath: String(src.customWallpaperPath || '').trim(),
     motionMode,
-    wallpaperOpacity: roundTo(clampNumber(src.wallpaperOpacity, 0, 1, DEFAULT_CONFIG.wallpaperOpacity), 2),
-    wallpaperBlur: Math.round(clampNumber(src.wallpaperBlur, 0, 36, DEFAULT_CONFIG.wallpaperBlur)),
-    wallpaperDim: roundTo(clampNumber(src.wallpaperDim, 0, 1, DEFAULT_CONFIG.wallpaperDim), 2),
+    wallpaperOpacity: roundTo(clampNumber(src.wallpaperOpacity, 0, 1, fallback.wallpaperOpacity), 2),
+    wallpaperBlur: Math.round(clampNumber(src.wallpaperBlur, 0, 36, fallback.wallpaperBlur)),
+    wallpaperDim: roundTo(clampNumber(src.wallpaperDim, 0, 1, fallback.wallpaperDim), 2),
     wallpaperFit,
-    wallpaperScale: roundTo(clampNumber(src.wallpaperScale, 0.5, 2, DEFAULT_CONFIG.wallpaperScale), 2),
-    wallpaperOffsetX: Math.round(clampNumber(src.wallpaperOffsetX, -50, 50, DEFAULT_CONFIG.wallpaperOffsetX)),
-    wallpaperOffsetY: Math.round(clampNumber(src.wallpaperOffsetY, -50, 50, DEFAULT_CONFIG.wallpaperOffsetY)),
+    wallpaperScale: roundTo(clampNumber(src.wallpaperScale, 0.5, 2, fallback.wallpaperScale), 2),
+    wallpaperOffsetX: Math.round(clampNumber(src.wallpaperOffsetX, -50, 50, fallback.wallpaperOffsetX)),
+    wallpaperOffsetY: Math.round(clampNumber(src.wallpaperOffsetY, -50, 50, fallback.wallpaperOffsetY)),
+    accentOverride,
+    extractedPalette: normalizePalette(src.extractedPalette, fallback.extractedPalette),
+  };
+}
+
+export function getSlotConfig(config, mode = 'dark') {
+  const cfg = config && typeof config === 'object' && config.modes ? config : normalizeConfig(config);
+  const key = mode === 'light' ? 'light' : 'dark';
+  return cfg.modes[key] || cfg.modes.dark;
+}
+
+export function normalizeConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const hasModes = Boolean(src.modes && typeof src.modes === 'object');
+  let darkSlot;
+  let lightSlot;
+
+  if (hasModes) {
+    darkSlot = normalizeSlotConfig(src.modes.dark, 'dark');
+    lightSlot = normalizeSlotConfig(src.modes.light, 'light');
+  } else {
+    const legacySlot = normalizeSlotConfig(src, 'dark');
+    if (legacySlot.wallpaperMode === 'follow-native' || legacySlot.wallpaperMode === 'none') {
+      darkSlot = legacySlot;
+      lightSlot = normalizeSlotConfig(
+        {
+          ...DEFAULT_LIGHT_SLOT,
+          wallpaperMode: legacySlot.wallpaperMode,
+          presetId: legacySlot.presetId,
+          motionMode: legacySlot.motionMode,
+          wallpaperOpacity: legacySlot.wallpaperOpacity,
+          wallpaperBlur: legacySlot.wallpaperBlur,
+        },
+        'light'
+      );
+    } else if (legacySlot.extractedPalette?.tone === 'light') {
+      lightSlot = legacySlot;
+      darkSlot = normalizeSlotConfig(
+        {
+          ...DEFAULT_DARK_SLOT,
+          wallpaperMode: 'preset',
+          presetId: 'aurora-nebula',
+        },
+        'dark'
+      );
+    } else {
+      darkSlot = legacySlot;
+      lightSlot = normalizeSlotConfig(
+        {
+          ...DEFAULT_LIGHT_SLOT,
+          wallpaperMode: 'preset',
+          presetId: legacySlot.wallpaperMode === 'preset' ? legacySlot.presetId : 'aurora-nebula',
+        },
+        'light'
+      );
+    }
+  }
+
+  return {
+    enabled: src.enabled !== false,
+    shareWallpaperAcrossModes: src.shareWallpaperAcrossModes === true,
+    ...darkSlot,
+    modes: {
+      dark: darkSlot,
+      light: lightSlot,
+    },
     extendSidebar: src.extendSidebar !== false,
     sidebarOpacity: roundTo(clampNumber(src.sidebarOpacity, 0, 1, DEFAULT_CONFIG.sidebarOpacity), 2),
     sidebarBlur: Math.round(clampNumber(src.sidebarBlur, 0, 36, DEFAULT_CONFIG.sidebarBlur)),
@@ -171,8 +285,6 @@ export function normalizeConfig(raw) {
     specularIntensity: roundTo(clampNumber(src.specularIntensity, 0, 1, DEFAULT_CONFIG.specularIntensity), 2),
     glassSaturation: roundTo(clampNumber(src.glassSaturation, 0, 1, DEFAULT_CONFIG.glassSaturation), 2),
     autoThemeColor: src.autoThemeColor !== false,
-    accentOverride,
-    extractedPalette: normalizePalette(src.extractedPalette),
     showTopbarButton: src.showTopbarButton !== false,
     updatedAt: Number(src.updatedAt || 0) || Date.now(),
   };
@@ -190,11 +302,58 @@ export function loadConfig() {
   return normalizeConfig(DEFAULT_CONFIG);
 }
 
-export function saveConfig(partial, { replace = false, preserveUpdatedAt = false } = {}) {
-  const base = replace ? DEFAULT_CONFIG : loadConfig();
+export function saveConfig(partial, { replace = false, preserveUpdatedAt = false, targetMode = '' } = {}) {
+  const base = replace ? normalizeConfig(DEFAULT_CONFIG) : loadConfig();
+  const input = partial && typeof partial === 'object' ? { ...partial } : {};
+  const explicitTarget =
+    targetMode === 'light' || targetMode === 'dark'
+      ? targetMode
+      : input.targetMode === 'light' || input.targetMode === 'dark'
+        ? input.targetMode
+        : 'dark';
+  delete input.targetMode;
+
+  const slotPatch = {};
+  let hasSlotPatch = false;
+  for (const key of SLOT_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(input, key)) {
+      slotPatch[key] = input[key];
+      delete input[key];
+      hasSlotPatch = true;
+    }
+  }
+
+  const nextShared = Object.prototype.hasOwnProperty.call(input, 'shareWallpaperAcrossModes')
+    ? input.shareWallpaperAcrossModes === true
+    : base.shareWallpaperAcrossModes === true;
+  const justEnabledShared = nextShared && !base.shareWallpaperAcrossModes;
+
+  const nextModes = {
+    dark: { ...base.modes.dark, ...(input.modes?.dark || {}) },
+    light: { ...base.modes.light, ...(input.modes?.light || {}) },
+  };
+  delete input.modes;
+
+  if (hasSlotPatch) {
+    if (nextShared) {
+      nextModes.dark = { ...nextModes.dark, ...slotPatch };
+      nextModes.light = { ...nextModes.light, ...slotPatch };
+    } else {
+      nextModes[explicitTarget] = { ...nextModes[explicitTarget], ...slotPatch };
+    }
+  }
+
+  if (justEnabledShared) {
+    const sourceSlot = { ...nextModes[explicitTarget] };
+    nextModes.dark = { ...sourceSlot };
+    nextModes.light = { ...sourceSlot };
+  }
+
   const next = normalizeConfig({
     ...base,
-    ...(partial && typeof partial === 'object' ? partial : {}),
+    ...input,
+    shareWallpaperAcrossModes: nextShared,
+    modes: nextModes,
     updatedAt: preserveUpdatedAt && base.updatedAt ? base.updatedAt : Date.now(),
   });
   mkdirSync(DATA_DIR, { recursive: true });
@@ -303,16 +462,22 @@ export function listPresets() {
       label: '极光星云',
       group: 'builtin',
       supportsDynamic: true,
+      supportsLightVariant: true,
       dynamicPath: join(BUILTIN_WALLPAPERS_DIR, 'aurora-nebula-dynamic.svg'),
       staticPath: join(BUILTIN_WALLPAPERS_DIR, 'aurora-nebula-static.svg'),
+      lightDynamicPath: join(BUILTIN_WALLPAPERS_DIR, 'aurora-nebula-light-dynamic.svg'),
+      lightStaticPath: join(BUILTIN_WALLPAPERS_DIR, 'aurora-nebula-light-static.svg'),
     },
     {
       id: 'cyber-grid',
       label: '深空轨道',
       group: 'builtin',
       supportsDynamic: true,
+      supportsLightVariant: true,
       dynamicPath: join(BUILTIN_WALLPAPERS_DIR, 'cyber-grid-dynamic.svg'),
       staticPath: join(BUILTIN_WALLPAPERS_DIR, 'cyber-grid-static.svg'),
+      lightDynamicPath: join(BUILTIN_WALLPAPERS_DIR, 'cyber-grid-light-dynamic.svg'),
+      lightStaticPath: join(BUILTIN_WALLPAPERS_DIR, 'cyber-grid-light-static.svg'),
     },
   ];
 
@@ -436,16 +601,30 @@ export function mediaFileSupportsMotion(filePath) {
   return false;
 }
 
-export function resolveActiveWallpaperAsset(config) {
+export function resolvePresetPath(preset, { mode = 'dark', motion = 'static' } = {}) {
+  if (!preset) return '';
+  if (mode === 'light' && (preset.lightStaticPath || preset.lightDynamicPath)) {
+    return motion === 'static'
+      ? preset.lightStaticPath || preset.staticPath
+      : preset.lightDynamicPath || preset.dynamicPath;
+  }
+  return motion === 'static' ? preset.staticPath : preset.dynamicPath;
+}
+
+export function resolveActiveWallpaperAsset(config, mode = 'dark', motionOverride = '') {
   const cfg = normalizeConfig(config);
+  const appearance = mode === 'light' ? 'light' : 'dark';
+  const slot = getSlotConfig(cfg, appearance);
+  const effectiveMotion =
+    motionOverride === 'static' || motionOverride === 'dynamic' ? motionOverride : slot.motionMode;
   const presets = listPresets();
 
-  if (cfg.wallpaperMode === 'none') {
-    return { mode: 'none', path: '', kind: 'none', mime: '', label: '关闭壁纸', supportsMotion: false };
+  if (slot.wallpaperMode === 'none') {
+    return { mode: 'none', appearance, path: '', kind: 'none', mime: '', label: '关闭壁纸', supportsMotion: false };
   }
 
-  if (cfg.wallpaperMode === 'custom' && cfg.customWallpaperPath) {
-    const resolved = expandUserPath(cfg.customWallpaperPath);
+  if (slot.wallpaperMode === 'custom' && slot.customWallpaperPath) {
+    const resolved = expandUserPath(slot.customWallpaperPath);
     if (existsSync(resolved)) {
       try {
         if (statSync(resolved).isFile()) {
@@ -457,6 +636,7 @@ export function resolveActiveWallpaperAsset(config) {
             (kind === 'svg' && svgFileHasAnimation(resolved));
           return {
             mode: 'custom',
+            appearance,
             path: resolved,
             kind,
             mime: MIME_BY_EXT[ext] || 'application/octet-stream',
@@ -470,47 +650,68 @@ export function resolveActiveWallpaperAsset(config) {
     }
   }
 
-  const preset = presets.find((p) => p.id === cfg.presetId) || presets[0];
-  const presetPath = cfg.motionMode === 'static' ? preset.staticPath : preset.dynamicPath;
+  const preset = presets.find((p) => p.id === slot.presetId) || presets[0];
+  const presetPath = resolvePresetPath(preset, { mode: appearance, motion: effectiveMotion });
   const ext = extname(presetPath).toLowerCase();
   return {
-    mode: cfg.wallpaperMode === 'follow-native' ? 'follow-native' : 'preset',
+    mode: slot.wallpaperMode === 'follow-native' ? 'follow-native' : 'preset',
+    appearance,
     presetId: preset.id,
     path: presetPath,
     kind: detectMediaKind(presetPath),
     mime: MIME_BY_EXT[ext] || 'image/svg+xml; charset=utf-8',
     label: preset.label,
     supportsMotion: Boolean(preset.supportsDynamic),
+    supportsLightVariant: Boolean(preset.supportsLightVariant),
+  };
+}
+
+export function resolveActiveWallpaperAssets(config) {
+  const cfg = normalizeConfig(config);
+  return {
+    dark: resolveActiveWallpaperAsset(cfg, 'dark'),
+    light: resolveActiveWallpaperAsset(cfg, 'light'),
   };
 }
 
 export function getThemesForConfig(config) {
   const cfg = normalizeConfig(config);
-  const primaryHex = cfg.accentOverride || cfg.extractedPalette?.primary || '#818CF8';
-  return buildAdaptiveThemePair({
-    primaryHex,
-    secondaryHex: cfg.extractedPalette?.secondary || '',
-    baseHex: cfg.extractedPalette?.base || primaryHex,
+  return buildAdaptiveThemesFromSlots({
+    dark: cfg.modes.dark,
+    light: cfg.modes.light,
   });
 }
 
-export function syncAdaptiveThemesFromConfig(config, { tryExtractSvg = false } = {}) {
+export function syncAdaptiveThemesFromConfig(config, { tryExtractSvg = false, targetMode = '' } = {}) {
   let cfg = normalizeConfig(config);
-  if (tryExtractSvg && cfg.wallpaperMode !== 'follow-native') {
-    const asset = resolveActiveWallpaperAsset(cfg);
-    if (asset.path && asset.kind === 'svg') {
-      const svgPal = extractPaletteFromSvgFile(asset.path);
-      if (svgPal) {
-        cfg = saveConfig({
-          extractedPalette: {
-            ...svgPal,
-            sourceKey: `svg:${asset.path}`,
-          },
-        });
+  if (tryExtractSvg) {
+    const targetModes =
+      targetMode === 'light' || targetMode === 'dark' ? [targetMode] : ['dark', 'light'];
+    const modePatch = {};
+    let changed = false;
+    for (const m of targetModes) {
+      const slot = cfg.modes[m];
+      if (!slot || slot.wallpaperMode === 'follow-native' || slot.wallpaperMode === 'none') continue;
+      const asset = resolveActiveWallpaperAsset(cfg, m);
+      if (asset.path && asset.kind === 'svg') {
+        const svgPal = extractPaletteFromSvgFile(asset.path);
+        if (svgPal) {
+          modePatch[m] = {
+            ...slot,
+            extractedPalette: {
+              ...svgPal,
+              sourceKey: `svg:${m}:${asset.path}`,
+            },
+          };
+          changed = true;
+        }
       }
     }
+    if (changed) {
+      cfg = saveConfig({ modes: modePatch }, { preserveUpdatedAt: true });
+    }
   }
-  const themes = writeAdaptiveThemeFiles(cfg.extractedPalette, cfg.accentOverride);
+  const themes = writeAdaptiveThemePair(getThemesForConfig(cfg));
   return { config: cfg, themes };
 }
 

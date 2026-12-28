@@ -7,10 +7,12 @@ import {
   adjustSvgFit,
   deleteUserWallpaperFile,
   freezeSvgAnimations,
+  getSlotConfig,
   listPresets,
   listUserWallpapers,
   loadConfig,
   resolveActiveWallpaperAsset,
+  resolvePresetPath,
 } from './config-store.mjs';
 import {
   applyBase64Upload,
@@ -78,9 +80,11 @@ app.api(
   '/api/wallpaper',
   async (data) => {
     const cfg = loadConfig();
+    const appearance = data?.mode === 'light' ? 'light' : 'dark';
+    const slot = getSlotConfig(cfg, appearance);
     const motionOverride = data?.motion;
     const effectiveMotion =
-      motionOverride === 'static' || motionOverride === 'dynamic' ? motionOverride : cfg.motionMode;
+      motionOverride === 'static' || motionOverride === 'dynamic' ? motionOverride : slot.motionMode;
     const presetOverride = data?.preset;
     const userFile = data?.file;
     let targetPath = '';
@@ -93,10 +97,10 @@ app.api(
     } else if (presetOverride) {
       const preset = listPresets().find((p) => p.id === presetOverride);
       if (preset) {
-        targetPath = effectiveMotion === 'static' ? preset.staticPath : preset.dynamicPath;
+        targetPath = resolvePresetPath(preset, { mode: appearance, motion: effectiveMotion });
       }
     } else {
-      const asset = resolveActiveWallpaperAsset({ ...cfg, motionMode: effectiveMotion });
+      const asset = resolveActiveWallpaperAsset(cfg, appearance, effectiveMotion);
       targetPath = asset.path;
     }
 
@@ -119,7 +123,7 @@ app.api(
 
     if (ext === '.svg') {
       let text = readFileSync(targetPath, 'utf8');
-      const svgFit = String(data?.fit || cfg.wallpaperFit || 'cover');
+      const svgFit = String(data?.fit || slot.wallpaperFit || 'cover');
       if (svgFit !== 'cover') text = adjustSvgFit(text, svgFit);
       if (effectiveMotion === 'static') text = freezeSvgAnimations(text);
       return new Response(Buffer.from(text, 'utf8'), { contentType: mime, headers: cacheHeaders });
@@ -203,10 +207,10 @@ app.api(
 
 app.api(
   '/api/pick-file',
-  async () => {
+  async (data) => {
     try {
       const picked = await pickLocalFile();
-      return jsonResp(applyPickedWallpaperPath(picked));
+      return jsonResp(applyPickedWallpaperPath(picked, { targetMode: data?.targetMode }));
     } catch (err) {
       return jsonResp({ ok: false, error: err?.message || '选择文件失败' }, err?.statusCode || 400);
     }

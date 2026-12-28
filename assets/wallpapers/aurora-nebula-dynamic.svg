@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="base" cx="50%" cy="45%" r="75%">
+      <stop offset="0%" stop-color="#1E2035"/>
+      <stop offset="55%" stop-color="#151726"/>
+      <stop offset="100%" stop-color="#0E101B"/>
+    </radialGradient>
+    <radialGradient id="glowA" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#EC4899" stop-opacity="0.34"/>
+      <stop offset="42%" stop-color="#8B5CF6" stop-opacity="0.16"/>
+      <stop offset="78%" stop-color="#8B5CF6" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.3"/>
+      <stop offset="45%" stop-color="#6366F1" stop-opacity="0.13"/>
+      <stop offset="80%" stop-color="#6366F1" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowC" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.18"/>
+      <stop offset="50%" stop-color="#EC4899" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#EC4899" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .driftA { animation: driftA 26s ease-in-out infinite alternate; }
+      .driftB { animation: driftB 32s ease-in-out infinite alternate; }
+      .twinkle1 { animation: twinkle 6s ease-in-out infinite; }
+      .twinkle2 { animation: twinkle 8s ease-in-out 2s infinite; }
+      @keyframes driftA {
+        0% { transform: translate3d(-30px, -20px, 0); }
+        100% { transform: translate3d(50px, 30px, 0); }
+      }
+      @keyframes driftB {
+        0% { transform: translate3d(40px, 25px, 0); }
+        100% { transform: translate3d(-45px, -30px, 0); }
+      }
+      @keyframes twinkle {
+        0%, 100% { opacity: 0.3; }
+        50% { opacity: 0.85; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .driftA, .driftB, .twinkle1, .twinkle2 { animation: none; }
+      }
+    </style>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#base)"/>
+  <ellipse class="driftA" cx="1420" cy="340" rx="760" ry="520" fill="url(#glowA)"/>
+  <ellipse class="driftB" cx="420" cy="760" rx="800" ry="540" fill="url(#glowB)"/>
+  <ellipse cx="980" cy="240" rx="620" ry="400" fill="url(#glowC)"/>
+  <g fill="#E2E8F0">
+    <circle class="twinkle1" cx="180" cy="190" r="2.2"/>
+    <circle class="twinkle2" cx="410" cy="140" r="1.8"/>
+    <circle class="twinkle1" cx="760" cy="240" r="2.4"/>
+    <circle class="twinkle2" cx="1180" cy="160" r="2.1"/>
+    <circle class="twinkle1" cx="1560" cy="210" r="2.4"/>
+    <circle class="twinkle2" cx="1760" cy="430" r="1.9"/>
+    <circle class="twinkle1" cx="290" cy="520" r="2.0"/>
+    <circle class="twinkle2" cx="620" cy="840" r="2.2"/>
+    <circle class="twinkle1" cx="1320" cy="790" r="2.1"/>
+    <circle class="twinkle2" cx="1640" cy="880" r="1.8"/>
+  </g>
+</svg>

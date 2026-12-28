@@ -1,0 +1,338 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, watch, writeFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { startBridgeServer } from './bridge-server.mjs';
+import { evaluateOnTarget } from './cdp-client.mjs';
+import { discoverAntigravityTargets } from './cdp-targets.mjs';
+import {
+  getThemesForConfig,
+  listPresets,
+  listUserWallpapers,
+  loadConfig,
+  resolveActiveWallpaperAsset,
+  syncAdaptiveThemesFromConfig,
+} from './config-store.mjs';
+import { BUNDLE_VERSION, buildDisposeExpression, buildInjectionExpression, buildPushStateExpression } from './page-bundle.mjs';
+import { CONFIG_FILE, DATA_DIR, resolveLeaseFilePath } from './paths.mjs';
+
+const SYNC_ACTIVE_INTERVAL_MS = 15_000;
+const SYNC_IDLE_INTERVAL_MS = 5_000;
+const LEASE_TTL_MS = 25_000;
+
+function isPidAlive(pid) {
+  const num = Number(pid);
+  if (!Number.isInteger(num) || num <= 0) return false;
+  try {
+    process.kill(num, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+function readLease(leasePath) {
+  try {
+    if (!existsSync(leasePath)) return null;
+    const parsed = JSON.parse(readFileSync(leasePath, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLease(leasePath, data) {
+  try {
+    const tmp = `${leasePath}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(data), 'utf8');
+    renameSync(tmp, leasePath);
+  } catch {
+    // 忽略临时目录写入失败
+  }
+}
+
+function removeOwnLease(leasePath) {
+  try {
+    const cur = readLease(leasePath);
+    if (cur && Number(cur.pid) === process.pid) {
+      unlinkSync(leasePath);
+    }
+  } catch {
+    // 忽略清理失败
+  }
+}
+
+export async function runThemeDaemon({ once = false, disposeOnly = false } = {}) {
+  const leasePath = resolveLeaseFilePath();
+
+  if (disposeOnly) {
+    const { targets } = await discoverAntigravityTargets();
+    const disposeExpr = buildDisposeExpression();
+    await Promise.all(
+      targets.map((t) => evaluateOnTarget(t.wsUrl, disposeExpr, 2000).catch(() => null))
+    );
+    return { disposed: targets.length };
+  }
+
+  const prevLease = readLease(leasePath);
+  if (
+    !once &&
+    prevLease &&
+    Number(prevLease.pid) !== process.pid &&
+    Date.now() - Number(prevLease.updatedAtMs || 0) < LEASE_TTL_MS &&
+    isPidAlive(prevLease.pid)
+  ) {
+    // 已有存活的主守护进程接管 CDP
+    process.exit(0);
+  }
+
+  let shuttingDown = false;
+  let syncInFlight = false;
+  let syncQueued = false;
+  let syncTimer = null;
+  let fsWatcher = null;
+  let configDebounce = null;
+  const injectedWsUrls = new Set();
+
+  let lastStatus = {
+    state: 'starting',
+    livePorts: [],
+    targetCount: 0,
+    injectedCount: 0,
+    updatedAt: Date.now(),
+  };
+
+  let bridge = null;
+  if (!once || true) {
+    bridge = await startBridgeServer({
+      preferredPort: Number(prevLease?.bridgePort || 0),
+      token: String(prevLease?.bridgeToken || ''),
+      onConfigChanged: () => {
+        void triggerSync(true);
+      },
+      getStatus: () => ({
+        ...lastStatus,
+        pid: process.pid,
+        bridgePort: bridge?.port || 0,
+        bundleVersion: BUNDLE_VERSION,
+      }),
+    });
+  }
+
+  function buildPayload() {
+    const config = loadConfig();
+    const asset = resolveActiveWallpaperAsset(config);
+    return {
+      bundleVersion: BUNDLE_VERSION,
+      bridgePort: bridge.port,
+      bridgeToken: bridge.token,
+      config,
+      asset,
+      themes: getThemesForConfig(config),
+      presets: listPresets().map((p) => ({
+        id: p.id,
+        label: p.label,
+        group: p.group,
+        supportsDynamic: p.supportsDynamic,
+      })),
+      userWallpapers: listUserWallpapers(),
+    };
+  }
+
+  syncAdaptiveThemesFromConfig(loadConfig());
+
+  function refreshLease() {
+    if (once) return;
+    writeLease(leasePath, {
+      pid: process.pid,
+      bridgePort: bridge.port,
+      bridgeToken: bridge.token,
+      bundleVersion: BUNDLE_VERSION,
+      updatedAtMs: Date.now(),
+    });
+  }
+
+  async function syncTargets(forcePush = false) {
+    if (shuttingDown) return lastStatus;
+    if (syncInFlight) {
+      syncQueued = true;
+      return lastStatus;
+    }
+    syncInFlight = true;
+    try {
+      refreshLease();
+      const discovery = await discoverAntigravityTargets();
+      const payload = buildPayload();
+      const probeExpr = `(() => {
+        const api = window.__agyGlassTheme;
+        if (!api) return { alive: false };
+        return {
+          alive: true,
+          version: api.version || '',
+          bridgePort: api.bridgePort || 0,
+          updatedAt: api.updatedAt || 0,
+        };
+      })()`;
+
+      const liveWsSet = new Set();
+      let injectedCount = 0;
+
+      for (const target of discovery.targets) {
+        liveWsSet.add(target.wsUrl);
+        try {
+          const probeRes = await evaluateOnTarget(target.wsUrl, probeExpr, 2200);
+          const snap = probeRes?.result?.result?.value;
+          const needsInject =
+            !snap ||
+            snap.alive !== true ||
+            snap.version !== BUNDLE_VERSION ||
+            Number(snap.bridgePort || 0) !== bridge.port;
+
+          if (needsInject) {
+            const injectExpr = buildInjectionExpression(payload);
+            const res = await evaluateOnTarget(target.wsUrl, injectExpr, 6000);
+            if (!res?.error && !res?.result?.exceptionDetails && res?.result?.result?.value?.alive) {
+              injectedWsUrls.add(target.wsUrl);
+              injectedCount += 1;
+            }
+          } else {
+            injectedWsUrls.add(target.wsUrl);
+            injectedCount += 1;
+            if (forcePush || Number(snap.updatedAt || 0) !== Number(payload.config.updatedAt || 0)) {
+              await evaluateOnTarget(target.wsUrl, buildPushStateExpression(payload), 3000);
+            }
+          }
+        } catch {
+          // 单窗口异常不影响其余窗口
+        }
+      }
+
+      for (const oldWs of Array.from(injectedWsUrls)) {
+        if (!liveWsSet.has(oldWs)) injectedWsUrls.delete(oldWs);
+      }
+
+      lastStatus = {
+        state: discovery.targets.length > 0 ? 'active' : discovery.livePorts.length > 0 ? 'no_targets' : 'no_cdp',
+        livePorts: discovery.livePorts,
+        targetCount: discovery.targets.length,
+        injectedCount,
+        updatedAt: Date.now(),
+      };
+      return lastStatus;
+    } finally {
+      syncInFlight = false;
+      if (syncQueued && !shuttingDown) {
+        syncQueued = false;
+        void syncTargets(true);
+      }
+    }
+  }
+
+  function triggerSync(forcePush = false) {
+    return syncTargets(forcePush);
+  }
+
+  async function shutdown({ dispose = true } = {}) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    if (syncTimer) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    if (configDebounce) {
+      clearTimeout(configDebounce);
+      configDebounce = null;
+    }
+    if (fsWatcher) {
+      try {
+        fsWatcher.close();
+      } catch {
+        // 忽略关闭异常
+      }
+      fsWatcher = null;
+    }
+
+    if (dispose) {
+      const disposeExpr = buildDisposeExpression();
+      const wsTargets = Array.from(injectedWsUrls);
+      await Promise.all(
+        wsTargets.map((wsUrl) => evaluateOnTarget(wsUrl, disposeExpr, 1500).catch(() => null))
+      );
+    }
+
+    removeOwnLease(leasePath);
+    if (bridge) {
+      await bridge.close();
+    }
+    process.exit(0);
+  }
+
+  function scheduleNextSync() {
+    if (shuttingDown || once) return;
+    if (syncTimer) clearTimeout(syncTimer);
+    const delay = lastStatus.injectedCount > 0 ? SYNC_ACTIVE_INTERVAL_MS : SYNC_IDLE_INTERVAL_MS;
+    syncTimer = setTimeout(async () => {
+      syncTimer = null;
+      await syncTargets(false);
+      scheduleNextSync();
+    }, delay);
+    syncTimer.unref?.();
+  }
+
+  await syncTargets(true);
+  if (once) {
+    if (bridge) await bridge.close();
+    return lastStatus;
+  }
+
+  scheduleNextSync();
+
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    fsWatcher = watch(DATA_DIR, (_eventType, filename) => {
+      if (filename && basename(String(filename)) !== basename(CONFIG_FILE)) return;
+      if (configDebounce) clearTimeout(configDebounce);
+      configDebounce = setTimeout(() => {
+        configDebounce = null;
+        void triggerSync(true);
+      }, 60);
+    });
+  } catch {
+    // 目录监听失败时仍由轮询保底
+  }
+
+  if (process.stdin && typeof process.stdin.on === 'function') {
+    let stdinBuf = '';
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (chunk) => {
+      stdinBuf += chunk;
+      const lines = stdinBuf.split(/\r?\n/);
+      stdinBuf = lines.pop() || '';
+      for (const line of lines) {
+        const cmd = line.trim();
+        if (cmd === 'SHUTDOWN_DISPOSE') {
+          void shutdown({ dispose: true });
+        } else if (cmd === 'SHUTDOWN_KEEP') {
+          void shutdown({ dispose: false });
+        } else if (cmd === 'SYNC_NOW') {
+          void triggerSync(true);
+        }
+      }
+    });
+    process.stdin.on('end', () => {
+      if (process.env.AGY_GWT_SUPERVISED === '1') {
+        void shutdown({ dispose: true });
+      }
+    });
+  }
+
+  process.once('SIGTERM', () => void shutdown({ dispose: true }));
+  process.once('SIGINT', () => void shutdown({ dispose: true }));
+  return lastStatus;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const args = new Set(process.argv.slice(2));
+  void runThemeDaemon({
+    once: args.has('--once'),
+    disposeOnly: args.has('--dispose'),
+  });
+}

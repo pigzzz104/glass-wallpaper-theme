@@ -1,0 +1,18 @@
+{
+  "command": "node",
+  "args": ["../../src/sidecar-entry.mjs"],
+  "restart_policy": "always",
+  "display_name": "Glass Wallpaper",
+  "description": "实时调节全窗口壁纸、侧边栏延伸、静动态切换与磨砂回复气泡透明度。",
+  "has_web_ui": true,
+  "ui_config": {
+    "display_name": "Glass Wallpaper",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Glass Wallpaper"
+      }
+    ]
+  }
+}

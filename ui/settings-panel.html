@@ -1,0 +1,876 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Glass Wallpaper Theme</title>
+  <style>
+    :root {
+      color-scheme: normal;
+      --bg: transparent;
+      --surface: rgba(32, 35, 48, 0.52);
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #e6ebf5;
+      --accent: #818cf8;
+      --card-radius: 14px;
+      --card-blur: 10px;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: transparent;
+        --surface: rgba(255, 255, 255, 0.62);
+        --border: rgba(15, 23, 42, 0.12);
+        --text: #111827;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+    }
+    body {
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .card {
+      background-color: var(--surface);
+      background-image: var(--lg-sheen, none);
+      border: 1px solid var(--border);
+      border-radius: var(--card-radius);
+      padding: 14px;
+      margin-bottom: 12px;
+      backdrop-filter: var(--lg-backdrop, blur(var(--card-blur)));
+      -webkit-backdrop-filter: var(--lg-backdrop, blur(var(--card-blur)));
+      box-shadow: var(--lg-shadow, none);
+    }
+    .top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 15px; margin: 0; font-weight: 600; }
+    h2 { font-size: 12px; margin: 0 0 10px; font-weight: 600; opacity: 0.85; }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .row:last-child { margin-bottom: 0; }
+    .seg {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 10px;
+      background: rgba(128, 128, 128, 0.14);
+      margin-bottom: 10px;
+    }
+    .seg button {
+      border: none;
+      background: transparent;
+      color: inherit;
+      padding: 6px 8px;
+      border-radius: 7px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .seg button.active {
+      background: color-mix(in oklab, var(--accent) 30%, transparent);
+      font-weight: 600;
+    }
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+    .preset-btn, .btn {
+      border: 1px solid var(--border);
+      background: rgba(128, 128, 128, 0.1);
+      color: inherit;
+      border-radius: 9px;
+      padding: 7px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .preset-btn.active, .btn.primary {
+      border-color: var(--accent);
+      background: color-mix(in oklab, var(--accent) 26%, transparent);
+      font-weight: 600;
+    }
+    .slider-row { margin-bottom: 10px; }
+    .slider-row:last-child { margin-bottom: 0; }
+    .slider-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .dropzone {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 14px 10px;
+      border-radius: 10px;
+      border: 1px dashed var(--border);
+      background: rgba(128, 128, 128, 0.08);
+      color: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: color-mix(in oklab, var(--accent) 16%, transparent);
+    }
+    .wp-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .wp-card {
+      position: relative;
+      border-radius: 9px;
+      overflow: hidden;
+      aspect-ratio: 16 / 10;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.18);
+      cursor: pointer;
+    }
+    .wp-card.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 65%, transparent);
+    }
+    .wp-card img, .wp-card video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      pointer-events: none;
+    }
+    .wp-card-badge {
+      position: absolute;
+      left: 5px;
+      top: 5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 10px;
+      line-height: 14px;
+      background: rgba(0, 0, 0, 0.56);
+      color: #f8fafc;
+      pointer-events: none;
+    }
+    .wp-card-name {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 10px 6px 4px;
+      font-size: 11px;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.68), transparent);
+      pointer-events: none;
+    }
+    .wp-card-del {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 20px;
+      height: 20px;
+      border: none;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.58);
+      color: #fff;
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      opacity: 0;
+    }
+    .wp-card:hover .wp-card-del { opacity: 1; }
+    .wp-card-del:hover { background: rgba(239, 68, 68, 0.88); }
+    .err { color: #f87171; font-size: 12px; margin-top: 6px; }
+    .swatch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .swatch-dot { width: 22px; height: 22px; border-radius: 999px; border: 2px solid rgba(255,255,255,0.28); cursor: pointer; padding: 0; }
+    .swatch-dot.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+    .color-picker-wrap {
+      position: relative;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      background: conic-gradient(#f43f5e, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #f43f5e);
+      border: 2px solid rgba(255,255,255,0.3);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }
+    .color-picker-wrap.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+    .color-picker-core { width: 10px; height: 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.72); pointer-events: none; }
+    .cp-popover {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(128, 128, 128, 0.12);
+    }
+    .cp-sv {
+      position: relative;
+      width: 100%;
+      height: 126px;
+      border-radius: 9px;
+      overflow: hidden;
+      cursor: crosshair;
+      touch-action: none;
+      background-image:
+        linear-gradient(to top, #000000, transparent),
+        linear-gradient(to right, #ffffff, transparent);
+    }
+    .cp-sv-thumb {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.35);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    .cp-hue {
+      position: relative;
+      width: 100%;
+      height: 12px;
+      margin-top: 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      touch-action: none;
+      background: linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
+    }
+    .cp-hue-thumb {
+      position: absolute;
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.35), 0 2px 6px rgba(0,0,0,0.3);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    .cp-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+    .cp-preview { width: 24px; height: 24px; border-radius: 999px; flex-shrink: 0; border: 1.5px solid var(--border); }
+    .cp-hex {
+      flex: 1;
+      min-width: 0;
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(0,0,0,0.16);
+      color: inherit;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      text-transform: uppercase;
+      outline: none;
+    }
+    .cp-eye {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(128,128,128,0.12);
+      color: inherit;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+    }
+    .cdp-bar { display: flex; flex-direction: column; gap: 8px; }
+    .cdp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .cdp-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; margin-right: 6px; }
+    .cdp-dot.ok { background: #34d399; }
+    .cdp-dot.warn { background: #fbbf24; }
+    .cdp-msg { font-size: 12px; opacity: 0.86; }
+    .cdp-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script>
+    const BOOT = __GWT_BOOTSTRAP__;
+    let state = { config: {}, asset: null, themes: null, launcher: null, presets: [], userWallpapers: [], error: '', notice: '', pickerOpen: false };
+    let debounce = null;
+
+    function hexToHsv(hex) {
+      const m = String(hex || '').trim().match(/^#?([0-9a-fA-F]{6})$/);
+      const raw = m ? m[1] : '818CF8';
+      const r = parseInt(raw.slice(0, 2), 16) / 255;
+      const g = parseInt(raw.slice(2, 4), 16) / 255;
+      const b = parseInt(raw.slice(4, 6), 16) / 255;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const d = max - min;
+      let h = 0;
+      if (d !== 0) {
+        if (max === r) h = ((g - b) / d) % 6;
+        else if (max === g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h *= 60;
+        if (h < 0) h += 360;
+      }
+      return { h, s: max === 0 ? 0 : d / max, v: max };
+    }
+
+    function hsvToHex(h, s, v) {
+      const hh = ((h % 360) + 360) % 360;
+      const ss = Math.max(0, Math.min(1, s));
+      const vv = Math.max(0, Math.min(1, v));
+      const c = vv * ss;
+      const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+      const m = vv - c;
+      let r = 0, g = 0, b = 0;
+      if (hh < 60) { r = c; g = x; }
+      else if (hh < 120) { r = x; g = c; }
+      else if (hh < 180) { g = c; b = x; }
+      else if (hh < 240) { g = x; b = c; }
+      else if (hh < 300) { r = x; b = c; }
+      else { r = c; b = x; }
+      const toH = (n) => Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0');
+      return ('#' + toH(r + m) + toH(g + m) + toH(b + m)).toUpperCase();
+    }
+
+    function applyPanelThemeTokens() {
+      const root = document.documentElement;
+      const c = state.config || {};
+      const isLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+      const seeds = isLight ? state.themes?.light?.seeds : state.themes?.dark?.seeds;
+      const sbPct = Math.round((c.sidebarOpacity ?? 0.22) * 100);
+      const blurPx = Number(c.sidebarBlur ?? 6);
+      const radPx = Math.min(20, Number(c.bubbleRadius ?? 16));
+      const sp = Math.max(0, Math.min(1, Number(c.specularIntensity ?? 0.75)));
+      const satNorm = Math.max(0, Math.min(1, Number(c.glassSaturation ?? 0.45)));
+      const satVal = (1 + satNorm * 0.55).toFixed(2);
+      const fmtA = (n) => Math.max(0, Math.min(1, Math.round(n * 1000) / 1000));
+      if (seeds) {
+        root.style.setProperty('--accent', seeds.primary);
+        root.style.setProperty('--text', seeds.foreground);
+        root.style.setProperty(
+          '--border',
+          isLight
+            ? `color-mix(in oklab, rgba(255,255,255,${fmtA(0.34 + 0.42 * sp)}) 72%, ${seeds.cardBorder || seeds.border})`
+            : `color-mix(in oklab, rgba(255,255,255,${fmtA(0.12 + 0.22 * sp)}) 62%, ${seeds.cardBorder || seeds.border})`
+        );
+        root.style.setProperty('--surface', `color-mix(in oklab, ${seeds.card} ${sbPct}%, transparent)`);
+      }
+      root.style.setProperty('--card-blur', blurPx + 'px');
+      root.style.setProperty('--card-radius', radPx + 'px');
+      root.style.setProperty('--lg-backdrop', `${blurPx > 0 ? `blur(${blurPx}px) ` : ''}saturate(${satVal})`);
+      root.style.setProperty(
+        '--lg-sheen',
+        sp > 0
+          ? isLight
+            ? `linear-gradient(135deg, rgba(255,255,255,${fmtA(0.18 * sp)}) 0%, rgba(255,255,255,${fmtA(0.03 * sp)}) 28%, rgba(255,255,255,0) 60%, rgba(255,255,255,${fmtA(0.1 * sp)}) 100%)`
+            : `linear-gradient(135deg, rgba(255,255,255,${fmtA(0.11 * sp)}) 0%, rgba(255,255,255,${fmtA(0.02 * sp)}) 30%, rgba(255,255,255,0) 60%, rgba(255,255,255,${fmtA(0.05 * sp)}) 100%)`
+          : 'none'
+      );
+      root.style.setProperty(
+        '--lg-shadow',
+        isLight
+          ? `inset 0 1px 0.5px rgba(255,255,255,${fmtA(0.84 * sp)}), inset 1px 0 0.5px rgba(255,255,255,${fmtA(0.48 * sp)}), inset 0 -1px 1px rgba(255,255,255,${fmtA(0.38 * sp)}), 0 8px 24px -8px rgba(15,23,42,0.12)`
+          : `inset 0 1px 0.5px rgba(255,255,255,${fmtA(0.34 * sp)}), inset 1px 0 0.5px rgba(255,255,255,${fmtA(0.16 * sp)}), inset 0 -1px 1px rgba(255,255,255,${fmtA(0.09 * sp)}), 0 10px 28px -8px rgba(0,0,0,0.34)`
+      );
+    }
+
+    async function api(path, options = {}) {
+      const headers = Object.assign({}, options.headers || {});
+      if (BOOT.token) headers['X-Gwt-Token'] = BOOT.token;
+      const res = await fetch((BOOT.apiBase || '') + path, { ...options, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + res.status));
+      return data;
+    }
+
+    let sliderTimer = null;
+    let pendingSliderPatch = {};
+    function updateSlider(patch, flush = false) {
+      state.config = { ...state.config, ...patch };
+      applyPanelThemeTokens();
+      pendingSliderPatch = { ...pendingSliderPatch, ...patch };
+      const send = async () => {
+        const payload = pendingSliderPatch;
+        pendingSliderPatch = {};
+        if (!Object.keys(payload).length) return;
+        try {
+          const data = await api('/api/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (data.config) state.config = data.config;
+        } catch (err) {
+          state.error = err.message || '保存失败';
+          render();
+        }
+      };
+      if (flush) {
+        clearTimeout(sliderTimer);
+        sliderTimer = null;
+        void send();
+        return;
+      }
+      if (!sliderTimer) {
+        sliderTimer = setTimeout(() => {
+          sliderTimer = null;
+          void send();
+        }, 120);
+      }
+    }
+
+    function update(patch, immediate = false) {
+      state.config = { ...state.config, ...patch };
+      state.error = '';
+      const send = async () => {
+        try {
+          const data = await api('/api/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch),
+          });
+          if (data.config) state.config = data.config;
+          if (data.asset) state.asset = data.asset;
+          if (data.themes) state.themes = data.themes;
+          if (data.userWallpapers) state.userWallpapers = data.userWallpapers;
+          applyPanelThemeTokens();
+          render();
+        } catch (err) {
+          state.error = err.message || '保存失败';
+          render();
+        }
+      };
+      clearTimeout(debounce);
+      if (immediate) void send();
+      else debounce = setTimeout(send, 80);
+    }
+
+    function render() {
+      const c = state.config || {};
+      const l = state.launcher || {};
+      const app = document.getElementById('app');
+      const presetBtns = (state.presets || [])
+        .map((p) => `<button class="preset-btn ${c.wallpaperMode === 'preset' && c.presetId === p.id ? 'active' : ''}" data-preset="${p.id}">${p.label}</button>`)
+        .join('');
+
+      const launcherLabel = l.preferredLauncher ? l.preferredLauncher.name : '';
+      const cdpCard = l.cdpConnected
+        ? `<div class="card cdp-bar">
+            <div class="cdp-head">
+              <div><span class="cdp-dot ok"></span><strong>CDP 已连接</strong></div>
+              <span style="opacity:0.75;font-size:12px">${launcherLabel || ('端口 ' + (l.livePorts?.[0] || ''))}</span>
+            </div>
+            ${!l.hasExternalLauncher && !l.hasOwnLauncher ? `<div class="cdp-actions"><button class="btn" id="btn-install-launcher">生成启动器</button></div>` : ''}
+            ${state.notice ? `<div class="cdp-msg">${state.notice}</div>` : ''}
+          </div>`
+        : `<div class="card cdp-bar">
+            <div class="cdp-head">
+              <div><span class="cdp-dot warn"></span><strong>未开启 CDP 调试端口</strong></div>
+            </div>
+            ${l.hasExternalLauncher ? `<div class="cdp-msg">已检测到兼容启动器：${launcherLabel}</div>` : ''}
+            <div class="cdp-actions">
+              <button class="btn primary" id="btn-relaunch-debug">重启并开启调试</button>
+              ${!l.hasExternalLauncher && !l.hasOwnLauncher ? `<button class="btn" id="btn-install-launcher">生成启动器</button>` : ''}
+            </div>
+            ${state.notice ? `<div class="cdp-msg">${state.notice}</div>` : ''}
+          </div>`;
+
+      app.innerHTML = `
+        <div class="top">
+          <h1>Glass Wallpaper Theme</h1>
+          <label><input type="checkbox" id="chk-enabled" ${c.enabled ? 'checked' : ''}/> 启用</label>
+        </div>
+
+        ${cdpCard}
+
+        <div class="card">
+          <h2>壁纸来源</h2>
+          <div class="seg">
+            <button data-mode="follow-native" class="${c.wallpaperMode === 'follow-native' ? 'active' : ''}">跟随主题</button>
+            <button data-mode="preset" class="${c.wallpaperMode === 'preset' ? 'active' : ''}">内置预设</button>
+            <button data-mode="custom" class="${c.wallpaperMode === 'custom' ? 'active' : ''}">自定义</button>
+            <button data-mode="none" class="${c.wallpaperMode === 'none' ? 'active' : ''}">关闭</button>
+          </div>
+          ${c.wallpaperMode === 'preset' ? `<div class="presets">${presetBtns}</div>` : ''}
+          ${c.wallpaperMode === 'custom' ? `
+            <button type="button" class="dropzone" id="btn-dropzone">选择或拖入壁纸</button>
+            <input type="file" id="inp-file" accept="image/*,video/mp4,video/webm,video/quicktime,video/ogg,video/x-matroska,.png,.jpg,.jpeg,.webp,.gif,.apng,.avif,.svg,.bmp,.mp4,.webm,.mov,.m4v,.ogv,.mkv" style="display:none"/>
+            ${(state.userWallpapers || []).length ? `<div class="wp-grid">${(state.userWallpapers || []).slice(0, 8).map((w) => {
+              const active = c.customWallpaperPath === w.path;
+              const thumb = `${BOOT.apiBase}/api/wallpaper?t=${encodeURIComponent(BOOT.token)}&file=${encodeURIComponent(w.name)}&motion=static`;
+              const safeName = w.name.replace(/"/g, '&quot;');
+              const safePath = w.path.replace(/"/g, '&quot;');
+              const media = w.kind === 'video'
+                ? `<video src="${thumb}" muted preload="metadata" playsinline></video><span class="wp-card-badge">视频</span>`
+                : `<img src="${thumb}" alt="" loading="lazy"/>${w.kind === 'animated-image' ? '<span class="wp-card-badge">动图</span>' : ''}`;
+              return `<div class="wp-card ${active ? 'active' : ''}" data-use-path="${safePath}" title="${safeName}">${media}<span class="wp-card-name">${safeName}</span><button class="wp-card-del" data-del-name="${safeName}" title="删除">×</button></div>`;
+            }).join('')}</div>` : ''}
+          ` : ''}
+          ${c.wallpaperMode !== 'none' && (c.wallpaperMode !== 'custom' || Boolean(c.customWallpaperPath)) && state.asset?.supportsMotion ? `
+          <div class="row" style="margin-top:8px"><span>动态效果</span><input type="checkbox" id="chk-motion" ${c.motionMode === 'dynamic' ? 'checked' : ''}/></div>` : ''}
+          ${state.error ? `<div class="err">${state.error}</div>` : ''}
+        </div>
+
+        <div class="card">
+          <h2>主题配色</h2>
+          <div class="row"><span>启用自适应主题色</span><input type="checkbox" id="chk-auto-color" ${c.autoThemeColor !== false ? 'checked' : ''}/></div>
+          ${c.autoThemeColor !== false ? (() => {
+            const swatches = c.extractedPalette?.swatches || [];
+            const ov = String(c.accentOverride || '').toUpperCase();
+            const matchedIdx = ov ? swatches.findIndex((h) => String(h).toUpperCase() === ov) : 0;
+            const isCustom = Boolean(ov) && matchedIdx < 0;
+            const pickerVal = (c.accentOverride || c.extractedPalette?.primary || '#818CF8').toUpperCase();
+            const hsv = hexToHsv(pickerVal);
+            const hueHex = hsvToHex(hsv.h, 1, 1);
+            const hasEye = typeof window.EyeDropper === 'function';
+            return `<div class="swatch-row">
+              ${swatches.map((hex, idx) => `<button class="swatch-dot ${idx === matchedIdx ? 'active' : ''}" data-swatch="${idx === 0 ? '' : hex}" style="background:${hex}" title="${hex}"></button>`).join('')}
+              <button type="button" class="color-picker-wrap ${isCustom || state.pickerOpen ? 'active' : ''}" id="btn-picker-toggle" title="自定义颜色">
+                ${isCustom ? `<span class="color-picker-core" id="cp-core" style="background:${pickerVal}"></span>` : ''}
+              </button>
+            </div>
+            ${state.pickerOpen ? `<div class="cp-popover">
+              <div class="cp-sv" id="cp-sv" style="background-color:${hueHex}">
+                <div class="cp-sv-thumb" id="cp-sv-thumb" style="left:${(hsv.s * 100).toFixed(2)}%;top:${((1 - hsv.v) * 100).toFixed(2)}%;background:${pickerVal}"></div>
+              </div>
+              <div class="cp-hue" id="cp-hue">
+                <div class="cp-hue-thumb" id="cp-hue-thumb" style="left:${((hsv.h / 360) * 100).toFixed(2)}%;background:${hueHex}"></div>
+              </div>
+              <div class="cp-foot">
+                <span class="cp-preview" id="cp-preview" style="background:${pickerVal}"></span>
+                <input class="cp-hex" id="cp-hex" maxlength="7" value="${pickerVal}" spellcheck="false"/>
+                ${hasEye ? `<button type="button" class="cp-eye" id="cp-eye" title="屏幕取色"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg></button>` : ''}
+              </div>
+            </div>` : ''}`;
+          })() : ''}
+        </div>
+
+        <div class="card">
+          <h2>壁纸构图与透明度</h2>
+          <div class="seg">
+            <button data-fit="cover" class="${(c.wallpaperFit || 'cover') === 'cover' ? 'active' : ''}">铺满</button>
+            <button data-fit="contain" class="${c.wallpaperFit === 'contain' ? 'active' : ''}">完整显示</button>
+            <button data-fit="fill" class="${c.wallpaperFit === 'fill' ? 'active' : ''}">拉伸</button>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>画面缩放</span><span id="v-scale">${Math.round((c.wallpaperScale ?? 1) * 100)}%</span></div>
+            <input type="range" id="r-scale" min="50" max="200" value="${Math.round((c.wallpaperScale ?? 1) * 100)}"/>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>水平位置</span><span id="v-ox">${Number(c.wallpaperOffsetX || 0)}%</span></div>
+            <input type="range" id="r-ox" min="-50" max="50" value="${Number(c.wallpaperOffsetX || 0)}"/>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>垂直位置</span><span id="v-oy">${Number(c.wallpaperOffsetY || 0)}%</span></div>
+            <input type="range" id="r-oy" min="-50" max="50" value="${Number(c.wallpaperOffsetY || 0)}"/>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>壁纸透明度</span><span id="v-wp">${Math.round((1 - (c.wallpaperOpacity ?? 0.85)) * 100)}%</span></div>
+            <input type="range" id="r-wp" min="0" max="100" value="${Math.round((1 - (c.wallpaperOpacity ?? 0.85)) * 100)}"/>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>背景压暗</span><span id="v-dim">${Math.round((c.wallpaperDim ?? 0.14) * 100)}%</span></div>
+            <input type="range" id="r-dim" min="0" max="100" value="${Math.round((c.wallpaperDim ?? 0.14) * 100)}"/>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>壁纸模糊</span><span id="v-wblur">${Number(c.wallpaperBlur || 0)}px</span></div>
+            <input type="range" id="r-wblur" min="0" max="36" value="${Number(c.wallpaperBlur || 0)}"/>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>侧边栏延伸</h2>
+          <div class="row"><span>壁纸扩展到侧边栏</span><input type="checkbox" id="chk-sb" ${c.extendSidebar ? 'checked' : ''}/></div>
+          <div class="slider-row">
+            <div class="slider-head"><span>侧边栏遮罩透明度</span><span id="v-sb">${Math.round((1 - (c.sidebarOpacity ?? 0.22)) * 100)}%</span></div>
+            <input type="range" id="r-sb" min="0" max="100" value="${Math.round((1 - (c.sidebarOpacity ?? 0.22)) * 100)}"/>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>侧边栏磨砂模糊</span><span id="v-sbblur">${Number(c.sidebarBlur ?? 6)}px</span></div>
+            <input type="range" id="r-sbblur" min="0" max="36" value="${Number(c.sidebarBlur ?? 6)}"/>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>回复磨砂气泡</h2>
+          <div class="row"><span>每次回复添加磨砂气泡</span><input type="checkbox" id="chk-ab" ${c.assistantBubbleEnabled ? 'checked' : ''}/></div>
+          <div class="row"><span>同步用户输入气泡磨砂</span><input type="checkbox" id="chk-ub" ${c.syncUserBubble ? 'checked' : ''}/></div>
+          <div class="slider-row">
+            <div class="slider-head"><span>气泡透明度</span><span id="v-bb">${Math.round((1 - (c.bubbleOpacity ?? 0.56)) * 100)}%</span></div>
+            <input type="range" id="r-bb" min="0" max="100" value="${Math.round((1 - (c.bubbleOpacity ?? 0.56)) * 100)}"/>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>气泡磨砂模糊</span><span id="v-bbblur">${Number(c.bubbleBlur ?? 8)}px</span></div>
+            <input type="range" id="r-bbblur" min="0" max="36" value="${Number(c.bubbleBlur ?? 8)}"/>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>气泡圆角</span><span id="v-bbrad">${Number(c.bubbleRadius ?? 20)}px</span></div>
+            <input type="range" id="r-bbrad" min="0" max="32" value="${Number(c.bubbleRadius ?? 20)}"/>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>镜面高光强度</span><span id="v-spec">${Math.round((c.specularIntensity ?? 0.75) * 100)}%</span></div>
+            <input type="range" id="r-spec" min="0" max="100" value="${Math.round((c.specularIntensity ?? 0.75) * 100)}"/>
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>玻璃色泽增艳</span><span id="v-sat">${Math.round((c.glassSaturation ?? 0.45) * 100)}%</span></div>
+            <input type="range" id="r-sat" min="0" max="100" value="${Math.round((c.glassSaturation ?? 0.45) * 100)}"/>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end">
+          <button class="btn" id="btn-reset">恢复默认</button>
+        </div>
+      `;
+
+      document.getElementById('chk-enabled')?.addEventListener('change', (e) => update({ enabled: e.target.checked }, true));
+      document.getElementById('chk-auto-color')?.addEventListener('change', (e) => {
+        if (!e.target.checked) state.pickerOpen = false;
+        update({ autoThemeColor: e.target.checked }, true);
+        render();
+      });
+      document.querySelectorAll('[data-swatch]').forEach((b) => b.addEventListener('click', () => {
+        state.pickerOpen = false;
+        update({ accentOverride: b.dataset.swatch || '', autoThemeColor: true }, true);
+        render();
+      }));
+      document.getElementById('btn-picker-toggle')?.addEventListener('click', () => {
+        state.pickerOpen = !state.pickerOpen;
+        render();
+      });
+      if (state.pickerOpen) {
+        const svEl = document.getElementById('cp-sv');
+        const svThumb = document.getElementById('cp-sv-thumb');
+        const hueEl = document.getElementById('cp-hue');
+        const hueThumb = document.getElementById('cp-hue-thumb');
+        const prevEl = document.getElementById('cp-preview');
+        const hexEl = document.getElementById('cp-hex');
+        const coreEl = document.getElementById('cp-core');
+        let curHsv = hexToHsv(c.accentOverride || c.extractedPalette?.primary || '#818CF8');
+        let dragging = false;
+
+        const syncUi = (commit) => {
+          const hex = hsvToHex(curHsv.h, curHsv.s, curHsv.v);
+          const hueHex = hsvToHex(curHsv.h, 1, 1);
+          if (svEl) svEl.style.backgroundColor = hueHex;
+          if (svThumb) {
+            svThumb.style.left = (curHsv.s * 100).toFixed(2) + '%';
+            svThumb.style.top = ((1 - curHsv.v) * 100).toFixed(2) + '%';
+            svThumb.style.background = hex;
+          }
+          if (hueThumb) {
+            hueThumb.style.left = ((curHsv.h / 360) * 100).toFixed(2) + '%';
+            hueThumb.style.background = hueHex;
+          }
+          if (prevEl) prevEl.style.background = hex;
+          if (coreEl) coreEl.style.background = hex;
+          if (hexEl && document.activeElement !== hexEl) hexEl.value = hex;
+          if (commit) update({ accentOverride: hex, autoThemeColor: true }, true);
+        };
+
+        const bindPad = (el, onMove) => {
+          if (!el) return;
+          const handle = (ev, commit) => {
+            const r = el.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) return;
+            const x = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+            const y = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
+            onMove(x, y);
+            syncUi(commit);
+          };
+          el.addEventListener('pointerdown', (ev) => {
+            ev.preventDefault();
+            dragging = true;
+            try { el.setPointerCapture(ev.pointerId); } catch {}
+            handle(ev, false);
+          });
+          el.addEventListener('pointermove', (ev) => { if (dragging) handle(ev, false); });
+          const finish = (ev) => {
+            if (!dragging) return;
+            dragging = false;
+            try { el.releasePointerCapture(ev.pointerId); } catch {}
+            handle(ev, true);
+          };
+          el.addEventListener('pointerup', finish);
+          el.addEventListener('pointercancel', finish);
+        };
+
+        bindPad(svEl, (x, y) => { curHsv.s = x; curHsv.v = 1 - y; });
+        bindPad(hueEl, (x) => { curHsv.h = x * 360; });
+
+        const applyHex = () => {
+          const m = String(hexEl?.value || '').trim().match(/^#?([0-9a-fA-F]{6})$/);
+          if (!m) { if (hexEl) hexEl.value = hsvToHex(curHsv.h, curHsv.s, curHsv.v); return; }
+          curHsv = hexToHsv('#' + m[1].toUpperCase());
+          syncUi(true);
+        };
+        hexEl?.addEventListener('change', applyHex);
+        hexEl?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') applyHex(); });
+        document.getElementById('cp-eye')?.addEventListener('click', async () => {
+          try {
+            const picked = await new window.EyeDropper().open();
+            if (picked?.sRGBHex) { curHsv = hexToHsv(picked.sRGBHex); syncUi(true); render(); }
+          } catch {}
+        });
+      }
+      document.getElementById('chk-sb')?.addEventListener('change', (e) => update({ extendSidebar: e.target.checked }, true));
+      document.getElementById('chk-ab')?.addEventListener('change', (e) => update({ assistantBubbleEnabled: e.target.checked }, true));
+      document.getElementById('chk-ub')?.addEventListener('change', (e) => update({ syncUserBubble: e.target.checked }, true));
+
+      document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { update({ wallpaperMode: b.dataset.mode }, true); render(); }));
+      document.getElementById('chk-motion')?.addEventListener('change', (e) => { update({ motionMode: e.target.checked ? 'dynamic' : 'static' }, true); render(); });
+      document.querySelectorAll('[data-fit]').forEach((b) => b.addEventListener('click', () => { update({ wallpaperFit: b.dataset.fit }, true); render(); }));
+      document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => { update({ wallpaperMode: 'preset', presetId: b.dataset.preset }, true); render(); }));
+
+      const bind = (id, vid, key, fn, fmt) => {
+        const el = document.getElementById(id);
+        const vEl = document.getElementById(vid);
+        if (!el) return;
+        el.addEventListener('input', () => {
+          const n = Number(el.value);
+          if (vEl) vEl.textContent = fmt(n);
+          updateSlider({ [key]: fn(n) }, false);
+        });
+        el.addEventListener('change', () => {
+          const n = Number(el.value);
+          if (vEl) vEl.textContent = fmt(n);
+          updateSlider({ [key]: fn(n) }, true);
+        });
+      };
+      bind('r-scale', 'v-scale', 'wallpaperScale', (v) => v / 100, (v) => v + '%');
+      bind('r-ox', 'v-ox', 'wallpaperOffsetX', (v) => v, (v) => v + '%');
+      bind('r-oy', 'v-oy', 'wallpaperOffsetY', (v) => v, (v) => v + '%');
+      bind('r-wp', 'v-wp', 'wallpaperOpacity', (v) => Math.round(100 - v) / 100, (v) => v + '%');
+      bind('r-dim', 'v-dim', 'wallpaperDim', (v) => v / 100, (v) => v + '%');
+      bind('r-wblur', 'v-wblur', 'wallpaperBlur', (v) => v, (v) => v + 'px');
+      bind('r-sb', 'v-sb', 'sidebarOpacity', (v) => Math.round(100 - v) / 100, (v) => v + '%');
+      bind('r-sbblur', 'v-sbblur', 'sidebarBlur', (v) => v, (v) => v + 'px');
+      bind('r-bb', 'v-bb', 'bubbleOpacity', (v) => Math.round(100 - v) / 100, (v) => v + '%');
+      bind('r-bbblur', 'v-bbblur', 'bubbleBlur', (v) => v, (v) => v + 'px');
+      bind('r-bbrad', 'v-bbrad', 'bubbleRadius', (v) => v, (v) => v + 'px');
+      bind('r-spec', 'v-spec', 'specularIntensity', (v) => v / 100, (v) => v + '%');
+      bind('r-sat', 'v-sat', 'glassSaturation', (v) => v / 100, (v) => v + '%');
+
+      const uploadFile = async (file) => {
+        if (!file) return;
+        try {
+          const buf = await file.arrayBuffer();
+          const data = await api('/api/upload', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'X-Filename': encodeURIComponent(file.name),
+            },
+            body: buf,
+          });
+          if (data.config) state.config = data.config;
+          if (data.asset) state.asset = data.asset;
+          if (data.themes) state.themes = data.themes;
+          if (data.userWallpapers) state.userWallpapers = data.userWallpapers;
+          state.error = '';
+          render();
+        } catch (err) {
+          state.error = err.message;
+          render();
+        }
+      };
+
+      const dropzone = document.getElementById('btn-dropzone');
+      dropzone?.addEventListener('click', () => document.getElementById('inp-file')?.click());
+      dropzone?.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+      dropzone?.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+      dropzone?.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('dragover');
+        const file = e.dataTransfer?.files?.[0];
+        if (file) void uploadFile(file);
+      });
+      document.getElementById('inp-file')?.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (file) void uploadFile(file);
+      });
+
+      document.querySelectorAll('[data-use-path]').forEach((el) => {
+        el.addEventListener('click', () => update({ wallpaperMode: 'custom', customWallpaperPath: el.dataset.usePath }, true));
+      });
+      document.querySelectorAll('[data-del-name]').forEach((el) => {
+        el.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          try {
+            const res = await api('/api/user-wallpaper?name=' + encodeURIComponent(el.dataset.delName), { method: 'DELETE' });
+            if (res.userWallpapers) state.userWallpapers = res.userWallpapers;
+            render();
+          } catch {}
+        });
+      });
+
+      document.getElementById('btn-relaunch-debug')?.addEventListener('click', async () => {
+        try {
+          state.notice = '正在重启并开启调试...';
+          render();
+          const res = await api('/api/launcher/relaunch', { method: 'POST' });
+          state.notice = res.launcherName ? ('已触发重启：' + res.launcherName) : '已触发重启';
+          render();
+        } catch (err) {
+          state.error = err.message;
+          render();
+        }
+      });
+
+      document.getElementById('btn-install-launcher')?.addEventListener('click', async () => {
+        try {
+          const res = await api('/api/launcher/install', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          if (res.status) state.launcher = res.status;
+          state.notice = res.message || '启动器已就绪';
+          render();
+        } catch (err) {
+          state.error = err.message;
+          render();
+        }
+      });
+
+      document.getElementById('btn-reset')?.addEventListener('click', async () => {
+        const data = await api('/api/reset', { method: 'POST' });
+        if (data.config) state.config = data.config;
+        if (data.asset) state.asset = data.asset;
+        render();
+      });
+    }
+
+    api('/api/state').then((data) => {
+      state.config = data.config || {};
+      state.asset = data.asset || null;
+      state.themes = data.themes || null;
+      state.launcher = data.launcher || null;
+      state.presets = data.presets || [];
+      state.userWallpapers = data.userWallpapers || [];
+      applyPanelThemeTokens();
+      render();
+    });
+  </script>
+</body>
+</html>

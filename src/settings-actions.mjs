@@ -7,6 +7,7 @@ import {
   listPresets,
   listUserWallpapers,
   loadConfig,
+  mediaFileSupportsMotion,
   resolveActiveWallpaperAsset,
   saveConfig,
   saveUserWallpaperFile,
@@ -37,8 +38,21 @@ export function buildSettingsState({ launcher = null, status = null } = {}) {
   };
 }
 
+const FULL_BLEED_COMPOSITION = {
+  wallpaperFit: 'cover',
+  wallpaperScale: 1,
+  wallpaperOffsetX: 0,
+  wallpaperOffsetY: 0,
+};
+
 export function applyConfigPatch(rawBody) {
   const body = rawBody && typeof rawBody === 'object' ? { ...rawBody } : {};
+  const hasExplicitComposition =
+    Object.prototype.hasOwnProperty.call(body, 'wallpaperFit') ||
+    Object.prototype.hasOwnProperty.call(body, 'wallpaperScale') ||
+    Object.prototype.hasOwnProperty.call(body, 'wallpaperOffsetX') ||
+    Object.prototype.hasOwnProperty.call(body, 'wallpaperOffsetY');
+
   if (typeof body.customWallpaperPath === 'string' && body.customWallpaperPath.trim()) {
     const expanded = expandUserPath(body.customWallpaperPath);
     const ext = extname(expanded).toLowerCase();
@@ -54,11 +68,16 @@ export function applyConfigPatch(rawBody) {
     }
     body.customWallpaperPath = expanded;
     if (!Object.prototype.hasOwnProperty.call(body, 'motionMode')) {
-      const mediaKind = detectMediaKind(expanded);
-      if (mediaKind === 'video' || mediaKind === 'animated-image') {
-        body.motionMode = 'dynamic';
-      }
+      body.motionMode = mediaFileSupportsMotion(expanded) ? 'dynamic' : 'static';
     }
+    if (!hasExplicitComposition) {
+      Object.assign(body, FULL_BLEED_COMPOSITION);
+    }
+  } else if (
+    !hasExplicitComposition &&
+    (Object.prototype.hasOwnProperty.call(body, 'presetId') || body.wallpaperMode === 'preset')
+  ) {
+    Object.assign(body, FULL_BLEED_COMPOSITION);
   }
 
   const savedCfg = saveConfig(body);
@@ -99,16 +118,21 @@ export function resetSettingsConfig() {
 }
 
 export function applySavedWallpaperAsset(saved) {
-  const autoDynamic = saved.kind === 'video' || saved.kind === 'animated-image';
+  const autoDynamic = mediaFileSupportsMotion(saved.path);
   const savedCfg = saveConfig({
     wallpaperMode: 'custom',
     customWallpaperPath: saved.path,
-    ...(autoDynamic ? { motionMode: 'dynamic' } : {}),
+    motionMode: autoDynamic ? 'dynamic' : 'static',
+    extendSidebar: true,
+    ...FULL_BLEED_COMPOSITION,
   });
   const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: true });
   return {
     ok: true,
-    saved,
+    saved: {
+      ...saved,
+      kind: detectMediaKind(saved.path),
+    },
     config: next,
     themes,
     asset: resolveActiveWallpaperAsset(next),
@@ -133,10 +157,13 @@ export function applyPickedWallpaperPath(picked) {
     throw err;
   }
   const pickedKind = detectMediaKind(picked);
+  const autoDynamic = mediaFileSupportsMotion(picked);
   const savedCfg = saveConfig({
     wallpaperMode: 'custom',
     customWallpaperPath: picked,
-    ...(pickedKind === 'video' || pickedKind === 'animated-image' ? { motionMode: 'dynamic' } : {}),
+    motionMode: autoDynamic ? 'dynamic' : 'static',
+    extendSidebar: true,
+    ...FULL_BLEED_COMPOSITION,
   });
   const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: true });
   return {

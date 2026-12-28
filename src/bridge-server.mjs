@@ -482,11 +482,13 @@ export async function startBridgeServer({
           base: body.base,
           swatches: Array.isArray(body.swatches) ? body.swatches : [],
           sourceKey: String(body.sourceKey || ''),
+          tone: body.tone === 'light' ? 'light' : body.tone === 'dark' ? 'dark' : '',
         };
         const sameKey =
           cur.extractedPalette?.sourceKey === nextPalette.sourceKey &&
           cur.extractedPalette?.primary === nextPalette.primary &&
-          cur.extractedPalette?.secondary === nextPalette.secondary;
+          cur.extractedPalette?.secondary === nextPalette.secondary &&
+          cur.extractedPalette?.tone === nextPalette.tone;
         const next = sameKey
           ? cur
           : saveConfig({ extractedPalette: nextPalette }, { preserveUpdatedAt: true });

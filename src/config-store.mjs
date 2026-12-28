@@ -1,8 +1,11 @@
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -82,6 +85,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     base: '#1E2035',
     swatches: ['#EC4899', '#818CF8', '#38BDF8', '#F59E0B', '#A855F7'],
     sourceKey: '',
+    tone: 'dark',
   },
   showTopbarButton: true,
   updatedAt: 0,
@@ -115,12 +119,14 @@ function normalizePalette(raw) {
   const base = /^#?[0-9a-f]{3,6}$/i.test(String(src.base || '').trim())
     ? normalizeHex6(src.base)
     : DEFAULT_CONFIG.extractedPalette.base;
+  const tone = src.tone === 'light' ? 'light' : src.tone === 'dark' ? 'dark' : '';
   return {
     primary,
     secondary,
     base,
     swatches: swatches.length ? swatches : [primary],
     sourceKey: String(src.sourceKey || '').trim(),
+    tone,
   };
 }
 
@@ -198,11 +204,94 @@ export function saveConfig(partial, { replace = false, preserveUpdatedAt = false
   return next;
 }
 
+function readHeadBytes(filePath, maxBytes = 65536) {
+  let fd = -1;
+  try {
+    fd = openSync(filePath, 'r');
+    const buf = Buffer.allocUnsafe(maxBytes);
+    const n = readSync(fd, buf, 0, maxBytes, 0);
+    return buf.subarray(0, Math.max(0, n));
+  } catch {
+    return Buffer.alloc(0);
+  } finally {
+    if (fd >= 0) {
+      try { closeSync(fd); } catch {}
+    }
+  }
+}
+
+export function imageFileHasAnimation(filePath) {
+  if (!filePath || !existsSync(filePath)) return false;
+  const ext = extname(String(filePath)).toLowerCase();
+  const buf = readHeadBytes(filePath, 131072);
+  if (buf.length < 12) return false;
+
+  if (ext === '.webp') {
+    if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WEBP') {
+      return false;
+    }
+    let off = 12;
+    while (off + 8 <= buf.length) {
+      const fourcc = buf.toString('ascii', off, off + 4);
+      const size = buf.readUInt32LE(off + 4);
+      if (fourcc === 'ANIM') return true;
+      if (fourcc === 'VP8X' && off + 9 <= buf.length) {
+        if ((buf[off + 8] & 0x02) !== 0) return true;
+      }
+      off += 8 + size + (size & 1);
+    }
+    return false;
+  }
+
+  if (ext === '.png' || ext === '.apng') {
+    const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (!buf.subarray(0, 8).equals(pngSig)) return false;
+    let off = 8;
+    while (off + 8 <= buf.length) {
+      const len = buf.readUInt32BE(off);
+      const type = buf.toString('ascii', off + 4, off + 8);
+      if (type === 'acTL') return true;
+      if (type === 'IDAT') return false;
+      off += 12 + len;
+    }
+    return false;
+  }
+
+  if (ext === '.gif') {
+    const sig = buf.toString('ascii', 0, 6);
+    if (sig !== 'GIF87a' && sig !== 'GIF89a') return false;
+    let frames = 0;
+    for (let i = 13; i + 2 < buf.length; i++) {
+      if (buf[i] === 0x21 && buf[i + 1] === 0xf9 && buf[i + 2] === 0x04) {
+        frames += 1;
+        if (frames >= 2) return true;
+        i += 7;
+      }
+    }
+    return false;
+  }
+
+  if (ext === '.avif') {
+    if (buf.toString('ascii', 4, 8) !== 'ftyp') return false;
+    const boxSize = Math.min(buf.length, buf.readUInt32BE(0));
+    const headerAscii = buf.toString('ascii', 8, boxSize);
+    return headerAscii.includes('avis') || headerAscii.includes('msf1');
+  }
+
+  return false;
+}
+
 export function detectMediaKind(filePath) {
-  const ext = extname(String(filePath || '')).toLowerCase();
+  const pathStr = String(filePath || '');
+  const ext = extname(pathStr).toLowerCase();
   if (VIDEO_EXTENSIONS.has(ext)) return 'video';
   if (ext === '.svg') return 'svg';
-  if (ANIMATED_IMAGE_EXTENSIONS.has(ext)) return 'animated-image';
+  if (ANIMATED_IMAGE_EXTENSIONS.has(ext) || ext === '.png') {
+    if (existsSync(pathStr)) {
+      return imageFileHasAnimation(pathStr) ? 'animated-image' : 'image';
+    }
+    return ANIMATED_IMAGE_EXTENSIONS.has(ext) ? 'animated-image' : 'image';
+  }
   if (STATIC_IMAGE_EXTENSIONS.has(ext)) return 'image';
   return 'unknown';
 }
@@ -329,7 +418,7 @@ export function deleteUserWallpaperFile(rawName) {
   return true;
 }
 
-function svgFileHasAnimation(filePath) {
+export function svgFileHasAnimation(filePath) {
   try {
     const raw = readFileSync(filePath, 'utf8');
     const strippedMedia = raw.replace(/@media\s*\([^)]*prefers-reduced-motion[^)]*\)\s*\{[\s\S]*?\}\s*\}/gi, '');
@@ -338,6 +427,13 @@ function svgFileHasAnimation(filePath) {
   } catch {
     return false;
   }
+}
+
+export function mediaFileSupportsMotion(filePath) {
+  const kind = detectMediaKind(filePath);
+  if (kind === 'video' || kind === 'animated-image') return true;
+  if (kind === 'svg') return svgFileHasAnimation(filePath);
+  return false;
 }
 
 export function resolveActiveWallpaperAsset(config) {

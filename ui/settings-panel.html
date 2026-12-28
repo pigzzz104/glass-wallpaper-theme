@@ -396,7 +396,16 @@
     function applyPanelThemeTokens() {
       const root = document.documentElement;
       const c = state.config || {};
-      const isLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+      const preferredTone =
+        c.enabled !== false && c.autoThemeColor !== false && c.wallpaperMode !== 'none'
+          ? c.extractedPalette?.tone
+          : '';
+      const isLight =
+        preferredTone === 'light'
+          ? true
+          : preferredTone === 'dark'
+            ? false
+            : Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
       const seeds = isLight ? state.themes?.light?.seeds : state.themes?.dark?.seeds;
       const sbPct = Math.round((c.sidebarOpacity ?? 0.22) * 100);
       const blurPx = Number(c.sidebarBlur ?? 6);

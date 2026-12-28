@@ -2,6 +2,19 @@
 
 本文件记录 Glass Wallpaper Theme 的版本演进与关键变更。`v1.0.0` 至 `v2.0.12` 阶段为本地原地开发，在 `v2.0.12` 建立首个 Git 基线并按真实开发记录归档；自 `v2.1.0` 起按提交与标签完整追踪。
 
+## v2.1.1
+
+### 跨设备适配、明暗自适应与主题校准
+- 壁纸取色与 SVG 静态分析增加整体感知亮度计算，将明暗极性 `tone` 持久化到 `extractedPalette`；开启自适应主题色后，页面与设置面板按壁纸明暗自动切换深浅全局配色，并补齐 `--muted`、`--secondary`、`--card-foreground`、`--popover`、`--popover-foreground`、`--sidebar-foreground`、`--shell-canvas`、`--glass-highlight`、`--gwt-wp-backing` 与 `color-scheme` 令牌，消除浅色宿主使用暗色壁纸时黑字叠暗底导致不可读的问题。
+- 校准 `color-palette.mjs` 主色亮度搜索范围与无解回退策略，全 360° 色相包含亮黄 `#FFFF00` 在深浅两套主题下均通过 WCAG AA 对比度校验，同时将 `cardStrong` 纳入暗色文本对比度校验集合。
+- 将默认 `themes/glass-adaptive-dark.json` 与 `themes/glass-adaptive-light.json` 纳入仓库追踪，新设备克隆启用插件即可在原生主题列表中直接识别 `Glass Adaptive`。
+
+### 壁纸覆盖、动画检测与侧栏层稳定性
+- 为 `.agy-sheet` 增加透明覆写并为 `[data-tiling-pane]` 清除宿主线性渐变背景，同时为内置预设 SVG 补充 `width="1920" height="1080"` 画幅属性，消除无原生壁纸主题设备在浅色模式下透出白底或白条的问题。
+- 切换内置预设与导入自定义壁纸时自动重置全屏铺满构图参数 `cover / 1 / 0 / 0`，导入自定义壁纸时同步开启侧边栏延伸。
+- `syncSidebarBackdropMetrics` 在 `#agy-gwt-wallpaper-root` 重建更换节点时重置宽度缓存，消除侧边栏磨砂层卡在隐藏偏移位置的问题。
+- `config-store.mjs` 对 `.webp`、`.avif`、`.apng`、`.png`、`.gif` 增加二进制帧头动画检测，静态图片不再误显动态开关；自定义动态 `.svg` 上传时自动开启动态模式；`<video>` 补齐静音属性、就绪重试播放与不支持编码格式提示。
+
 ## v2.1.0
 
 ### 进程生命周期与桥接服务

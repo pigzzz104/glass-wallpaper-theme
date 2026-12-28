@@ -124,16 +124,26 @@ function tuneLightnessForContrast(h, s, startL, againstHexes, minRatio, directio
 function choosePrimaryForMode(h, s, mode, bgHex, cardHex) {
   if (mode === 'dark') {
     const sat = Math.max(0.46, Math.min(0.78, s));
-    let bestHex = hslToHex(h, sat, 0.56);
+    let bestHex = '';
     let bestFg = '#FFFFFF';
     let bestScore = -1;
-    for (let l = 0.42; l <= 0.72; l += 0.02) {
+    let fallbackHex = hslToHex(h, sat, 0.62);
+    let fallbackFg = '#11131C';
+    let fallbackMin = -1;
+
+    for (let l = 0.38; l <= 0.78; l += 0.02) {
       const cand = hslToHex(h, sat, l);
       const crWhite = contrastRatio(cand, '#FFFFFF');
       const crDark = contrastRatio(cand, '#11131C');
       const fg = crWhite >= crDark ? '#FFFFFF' : '#11131C';
       const fgCr = Math.max(crWhite, crDark);
       const bgCr = Math.min(contrastRatio(cand, bgHex), contrastRatio(cand, cardHex));
+      const minPair = Math.min(fgCr, bgCr);
+      if (minPair > fallbackMin) {
+        fallbackMin = minPair;
+        fallbackHex = cand;
+        fallbackFg = fg;
+      }
       if (fgCr >= 4.5 && bgCr >= 3.0) {
         const score = (fg === '#FFFFFF' ? 2 : 0) + Math.min(fgCr, 7) + Math.min(bgCr, 6);
         if (score > bestScore) {
@@ -143,25 +153,44 @@ function choosePrimaryForMode(h, s, mode, bgHex, cardHex) {
         }
       }
     }
+    if (!bestHex) {
+      return { primary: fallbackHex, primaryForeground: fallbackFg };
+    }
     return { primary: bestHex, primaryForeground: bestFg };
   }
 
   const sat = Math.max(0.52, Math.min(0.82, s));
-  let bestHex = hslToHex(h, sat, 0.42);
+  let bestHex = '';
   let bestFg = '#FFFFFF';
   let bestScore = -1;
-  for (let l = 0.48; l >= 0.24; l -= 0.02) {
+  let fallbackHex = hslToHex(h, sat, 0.28);
+  let fallbackFg = '#FFFFFF';
+  let fallbackMin = -1;
+
+  for (let l = 0.52; l >= 0.14; l -= 0.02) {
     const cand = hslToHex(h, sat, l);
-    const fgCr = contrastRatio(cand, '#FFFFFF');
+    const crWhite = contrastRatio(cand, '#FFFFFF');
+    const crDark = contrastRatio(cand, '#11131C');
+    const fg = crWhite >= 4.6 ? '#FFFFFF' : crWhite >= crDark ? '#FFFFFF' : '#11131C';
+    const fgCr = fg === '#FFFFFF' ? crWhite : crDark;
     const bgCr = Math.min(contrastRatio(cand, bgHex), contrastRatio(cand, cardHex));
+    const minPair = Math.min(fgCr, bgCr);
+    if (minPair > fallbackMin) {
+      fallbackMin = minPair;
+      fallbackHex = cand;
+      fallbackFg = fg;
+    }
     if (fgCr >= 4.6 && bgCr >= 4.5) {
-      const score = Math.min(fgCr, 8) + Math.min(bgCr, 7) + (l * 4);
+      const score = (fg === '#FFFFFF' ? 3 : 0) + Math.min(fgCr, 8) + Math.min(bgCr, 7) + l * 4;
       if (score > bestScore) {
         bestScore = score;
         bestHex = cand;
-        bestFg = '#FFFFFF';
+        bestFg = fg;
       }
     }
+  }
+  if (!bestHex) {
+    return { primary: fallbackHex, primaryForeground: fallbackFg };
   }
   return { primary: bestHex, primaryForeground: bestFg };
 }
@@ -202,14 +231,16 @@ export function buildAdaptiveThemePair({
   const darkBg = hslToHex(baseH, 0.18, 0.11);
   const darkSidebar = hslToHex(baseH, 0.17, 0.095);
   const darkCard = hslToHex(baseH, 0.2, 0.155);
-  const darkFg = hslToHex(baseH, 0.14, 0.85);
-  const darkPrimaryPair = choosePrimaryForMode(primaryH, primaryS, 'dark', darkBg, darkCard);
-  const darkLink = tuneLightnessForContrast(secH, Math.max(0.55, secS), 0.68, [darkBg, darkCard], 4.8, 'lighter');
-  const darkCodeFg = tuneLightnessForContrast((primaryH + 22) % 360, 0.56, 0.74, [darkBg, darkCard], 5.2, 'lighter');
-  const darkComment = tuneLightnessForContrast(baseH, 0.16, 0.56, [darkBg, darkCard], 3.5, 'lighter');
-  const darkSuccess = tuneLightnessForContrast(152, 0.48, 0.6, [darkBg, darkCard], 4.5, 'lighter');
-  const darkWarning = tuneLightnessForContrast(40, 0.72, 0.66, [darkBg, darkCard], 4.5, 'lighter');
-  const darkError = tuneLightnessForContrast(352, 0.72, 0.68, [darkBg, darkCard], 4.5, 'lighter');
+  const darkCardStrong = hslToHex(baseH, 0.22, 0.185);
+  const darkFg = hslToHex(baseH, 0.14, 0.86);
+  const darkSurfaces = [darkBg, darkCard, darkCardStrong];
+  const darkPrimaryPair = choosePrimaryForMode(primaryH, primaryS, 'dark', darkBg, darkCardStrong);
+  const darkLink = tuneLightnessForContrast(secH, Math.max(0.55, secS), 0.68, darkSurfaces, 4.8, 'lighter');
+  const darkCodeFg = tuneLightnessForContrast((primaryH + 22) % 360, 0.56, 0.74, darkSurfaces, 5.2, 'lighter');
+  const darkComment = tuneLightnessForContrast(baseH, 0.16, 0.56, darkSurfaces, 3.5, 'lighter');
+  const darkSuccess = tuneLightnessForContrast(152, 0.48, 0.6, darkSurfaces, 4.5, 'lighter');
+  const darkWarning = tuneLightnessForContrast(40, 0.72, 0.66, darkSurfaces, 4.5, 'lighter');
+  const darkError = tuneLightnessForContrast(352, 0.72, 0.68, darkSurfaces, 4.5, 'lighter');
 
   const darkTheme = {
     id: 'glass-adaptive-dark',
@@ -231,7 +262,7 @@ export function buildAdaptiveThemePair({
       warning: darkWarning,
       error: darkError,
       sidebarStrong: hslToHex(baseH, 0.18, 0.08),
-      cardStrong: hslToHex(baseH, 0.22, 0.185),
+      cardStrong: darkCardStrong,
       borderStrong: withAlphaHex(hslToHex(secH, 0.5, 0.76), 0.24),
       cardBorderStrong: withAlphaHex(hslToHex(primaryH, 0.72, 0.7), 0.36),
     },
@@ -355,11 +386,42 @@ export function extractPaletteFromSvgFile(svgPath) {
     const secondary = swatches[1] || '';
     const baseCand = [...candidates].sort((a, b) => b.count - a.count).find((c) => c.s >= 0.1);
     const base = baseCand?.hex || primary;
+
+    // 基于高不透明度背景色停靠点估算 SVG 整体明暗，避免低透明光晕误判背景亮度
+    let lumSum = 0;
+    let lumWeight = 0;
+    const stopTagRe = /<stop\b[^>]*>/gi;
+    let stopMatch;
+    while ((stopMatch = stopTagRe.exec(raw)) !== null) {
+      const tag = stopMatch[0];
+      const colorM = /stop-color\s*=\s*["'](#[0-9a-fA-F]{6})["']/i.exec(tag);
+      if (!colorM) continue;
+      const opM = /stop-opacity\s*=\s*["']([\d.]+)["']/i.exec(tag);
+      const op = opM ? Number(opM[1]) : 1;
+      if (!Number.isFinite(op) || op < 0.45) continue;
+      lumSum += relativeLuminance(colorM[1]) * op;
+      lumWeight += op;
+    }
+    const bgRectRe = /<rect\b[^>]*fill\s*=\s*["'](#[0-9a-fA-F]{6})["'][^>]*>/gi;
+    let rectMatch;
+    while ((rectMatch = bgRectRe.exec(raw)) !== null) {
+      lumSum += relativeLuminance(rectMatch[1]) * 3;
+      lumWeight += 3;
+    }
+    let avgLuminance;
+    if (lumWeight > 0) {
+      avgLuminance = lumSum / lumWeight;
+    } else {
+      avgLuminance = relativeLuminance(base);
+    }
+    const tone = avgLuminance < 0.42 ? 'dark' : 'light';
+
     return {
       primary,
       secondary,
       base,
       swatches: swatches.length ? swatches : [primary],
+      tone,
     };
   } catch {
     return null;

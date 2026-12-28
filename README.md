@@ -1,6 +1,6 @@
 # Glass Wallpaper Theme
 
-基于 CDP 实时注入的 Antigravity 全窗口液态玻璃壁纸主题插件，当前版本 `2.1.0`。
+基于 CDP 实时注入的 Antigravity 全窗口液态玻璃壁纸主题插件，当前版本 `2.1.1`。
 
 ## 核心能力
 

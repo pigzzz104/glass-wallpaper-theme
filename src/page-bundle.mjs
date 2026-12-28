@@ -1,10 +1,10 @@
-export const BUNDLE_VERSION = '2.1.0';
+export const BUNDLE_VERSION = '2.1.1';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell {
   isolation: isolate;
-  background-color: var(--background, #14161f) !important;
+  background-color: var(--gwt-wp-backing, var(--background, #14161f)) !important;
 }
 
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] body[data-has-browser-hole="true"] .agy-inset-shell {
@@ -22,7 +22,7 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell >
   pointer-events: none;
   overflow: hidden;
   user-select: none;
-  background-color: var(--background, #14161f);
+  background-color: var(--gwt-wp-backing, var(--background, #14161f));
   contain: strict;
 }
 
@@ -207,9 +207,11 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-strong-contr
 
 /* 将全窗口壁纸无缝透出到主内容区与侧边栏，解除对话区内部 isolate 截断以确保气泡磨砂生效 */
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-shell,
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-sheet,
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-main-content-body="true"],
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-testid="conversation-view"] {
   background-color: transparent !important;
+  background-image: none !important;
 }
 
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-main-content-body="true"],
@@ -632,6 +634,7 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-teammate-bubb
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-tiling-pane],
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-tiling-pane] > [data-pane-id] {
   background-color: transparent !important;
+  background-image: none !important;
 }
 
 /* 助手每次回复的纯 CSS 液态玻璃气泡，磨砂层置于 ::before 避免阻断上方选字浮层菜单的 backdrop-filter */
@@ -1571,18 +1574,35 @@ export function buildInjectionExpression(initialPayload) {
       return root;
     }
 
+    function getEffectiveColorMode() {
+      const cfg = state.config || {};
+      if (cfg.enabled && cfg.autoThemeColor !== false && cfg.wallpaperMode !== 'none') {
+        const tone = cfg.extractedPalette?.tone;
+        if (tone === 'dark' || tone === 'light') return tone;
+        if (cfg.wallpaperMode === 'preset' && (cfg.presetId === 'aurora-nebula' || cfg.presetId === 'cyber-grid')) {
+          return 'dark';
+        }
+      }
+      return isLightHost() ? 'light' : 'dark';
+    }
+
+    function isLightEffective() {
+      return getEffectiveColorMode() === 'light';
+    }
+
     function syncHostColorMode() {
       const html = document.documentElement;
-      const mode = isLightHost() ? 'light' : 'dark';
+      const mode = getEffectiveColorMode();
       if (html.getAttribute('data-agy-gwt-mode') !== mode) {
         html.setAttribute('data-agy-gwt-mode', mode);
       }
+      html.style.setProperty('--gwt-wp-backing', mode === 'light' ? '#f4f5f8' : '#14161f');
     }
 
     function applyLiquidGlassTokens() {
       const cfg = state.config || {};
       const html = document.documentElement;
-      const isLight = isLightHost();
+      const isLight = isLightEffective();
       const sp = Math.max(0, Math.min(1, Number(cfg.specularIntensity ?? 0.75)));
       const satNorm = Math.max(0, Math.min(1, Number(cfg.glassSaturation ?? 0.45)));
       const sbBlur = Number(cfg.sidebarBlur ?? 6);
@@ -1798,8 +1818,13 @@ export function buildInjectionExpression(initialPayload) {
         '--color-sidebar-secondary:color-mix(in oklab,' + seeds.primary + ' 16%, transparent) !important;',
         '--onyx-selected:color-mix(in oklab,' + seeds.primary + ' 16%, transparent) !important;',
         '--shell:' + seeds.sidebar + ' !important;',
+        '--shell-canvas:' + seeds.sidebar + ' !important;',
+        '--sidebar-foreground:' + seeds.foreground + ' !important;',
         '--card:' + seeds.card + ' !important;',
         '--color-card:' + seeds.card + ' !important;',
+        '--card-foreground:' + seeds.foreground + ' !important;',
+        '--popover:' + seeds.card + ' !important;',
+        '--popover-foreground:' + seeds.foreground + ' !important;',
         '--glass:' + seeds.card + ' !important;',
         '--border:' + seeds.border + ' !important;',
         '--color-border:' + seeds.border + ' !important;',
@@ -1827,12 +1852,30 @@ export function buildInjectionExpression(initialPayload) {
         if (existing) existing.remove();
         return;
       }
+      const darkExtra =
+        'color-scheme:dark !important;' +
+        'color:' + state.themes.dark.seeds.foreground + ' !important;' +
+        '--muted:rgba(255,255,255,0.07) !important;' +
+        '--color-muted:rgba(255,255,255,0.07) !important;' +
+        '--secondary:rgba(255,255,255,0.12) !important;' +
+        '--color-secondary:rgba(255,255,255,0.12) !important;' +
+        '--glass-highlight:rgba(255,255,255,0.12) !important;';
+      const lightExtra =
+        'color-scheme:light !important;' +
+        'color:' + state.themes.light.seeds.foreground + ' !important;' +
+        '--muted:rgba(15,23,42,0.06) !important;' +
+        '--color-muted:rgba(15,23,42,0.06) !important;' +
+        '--secondary:rgba(15,23,42,0.1) !important;' +
+        '--color-secondary:rgba(15,23,42,0.1) !important;' +
+        '--glass-highlight:rgba(255,255,255,0.75) !important;';
       const css =
-        'html[data-agy-gwt-active="1"][data-agy-gwt-mode="dark"], body.dark, body.dark-theme, body.theme-dark {' +
+        'html[data-agy-gwt-active="1"][data-agy-gwt-mode="dark"], html[data-agy-gwt-active="1"][data-agy-gwt-mode="dark"] body {' +
         buildSeedsCssBlock(state.themes.dark.seeds) +
+        darkExtra +
         '} ' +
-        'html[data-agy-gwt-active="1"][data-agy-gwt-mode="light"], body:not(.dark):not(.dark-theme):not(.theme-dark) {' +
+        'html[data-agy-gwt-active="1"][data-agy-gwt-mode="light"], html[data-agy-gwt-active="1"][data-agy-gwt-mode="light"] body {' +
         buildSeedsCssBlock(state.themes.light.seeds) +
+        lightExtra +
         '}';
       let el = existing;
       if (!el) {
@@ -1917,7 +1960,10 @@ export function buildInjectionExpression(initialPayload) {
       if (!mediaEl || state.disposed || !sourceKey) return;
       if (!force && !state.config?.autoThemeColor) return;
       const persistedKey = String(state.config?.extractedPalette?.sourceKey || '');
-      if (!force && (state.lastExtractedKey === sourceKey || persistedKey === sourceKey)) {
+      const hasTone =
+        state.config?.extractedPalette?.tone === 'dark' ||
+        state.config?.extractedPalette?.tone === 'light';
+      if (!force && hasTone && (state.lastExtractedKey === sourceKey || persistedKey === sourceKey)) {
         state.lastExtractedKey = sourceKey;
         return;
       }
@@ -1931,12 +1977,20 @@ export function buildInjectionExpression(initialPayload) {
         ctx.drawImage(mediaEl, 0, 0, size, size);
         const data = ctx.getImageData(0, 0, size, size).data;
         const buckets = new Map();
+        const lin = (c) => {
+          const v = c / 255;
+          return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        };
+        let lumSum = 0;
+        let opaqueCount = 0;
         for (let i = 0; i < data.length; i += 4) {
           const a = data[i + 3];
           if (a < 140) continue;
           const r = data[i];
           const g = data[i + 1];
           const b = data[i + 2];
+          lumSum += 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+          opaqueCount += 1;
           const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
           let rec = buckets.get(key);
           if (!rec) {
@@ -1948,7 +2002,12 @@ export function buildInjectionExpression(initialPayload) {
           rec.b += b;
           rec.count += 1;
         }
-        if (buckets.size === 0) return;
+        canvas.width = 0;
+        canvas.height = 0;
+        if (buckets.size === 0 || opaqueCount === 0) return;
+
+        const avgLuminance = lumSum / opaqueCount;
+        const tone = avgLuminance < 0.42 ? 'dark' : 'light';
 
         const items = [];
         for (const rec of buckets.values()) {
@@ -1984,16 +2043,24 @@ export function buildInjectionExpression(initialPayload) {
         const base = baseCand ? baseCand.hex : primary;
 
         state.lastExtractedKey = sourceKey;
+        if (state.config && typeof state.config === 'object') {
+          state.config.extractedPalette = { primary, secondary, base, swatches, sourceKey, tone };
+          syncHostColorMode();
+          applyLiquidGlassTokens();
+          applyAdaptivePaletteCss();
+        }
         void apiFetch('/api/palette', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ primary, secondary, base, swatches, sourceKey }),
+          body: JSON.stringify({ primary, secondary, base, swatches, sourceKey, tone }),
         })
           .then((res) => {
             if (res.config) state.config = res.config;
             if (res.themes) state.themes = res.themes;
+            syncHostColorMode();
+            applyLiquidGlassTokens();
             applyAdaptivePaletteCss();
-            if (state.panelOpen) renderPanel();
+            if (state.panelOpen && !state.isDragging) renderPanel();
           })
           .catch(() => {});
       } catch {
@@ -2106,7 +2173,18 @@ export function buildInjectionExpression(initialPayload) {
         }
       } else {
         const asset = state.asset || {};
-        mediaType = asset.kind === 'video' ? 'video' : asset.kind === 'animated-image' ? 'animated-image' : 'image';
+        const customPath = cfg.wallpaperMode === 'custom' ? String(cfg.customWallpaperPath || '') : '';
+        const inferredVideo = Boolean(customPath && /\\.(?:mp4|webm|mov|m4v|ogv|mkv)$/i.test(customPath));
+        const assetMatchesCustom = !customPath || asset.path === customPath;
+        mediaType = assetMatchesCustom
+          ? asset.kind === 'video'
+            ? 'video'
+            : asset.kind === 'animated-image'
+              ? 'animated-image'
+              : 'image'
+          : inferredVideo
+            ? 'video'
+            : 'image';
         contentKey = [cfg.wallpaperMode, cfg.presetId, cfg.customWallpaperPath].join('|');
         const isBuiltinSvgPreset = cfg.wallpaperMode === 'preset' && (cfg.presetId === 'aurora-nebula' || cfg.presetId === 'cyber-grid');
         const effectiveImgMotion = isBuiltinSvgPreset ? 'static' : cfg.motionMode;
@@ -2139,7 +2217,21 @@ export function buildInjectionExpression(initialPayload) {
           if (cfg.motionMode === 'static' || document.hidden) {
             currentVideo.pause();
           } else {
-            currentVideo.play().catch(() => {});
+            currentVideo.defaultMuted = true;
+            currentVideo.muted = true;
+            if (currentVideo.readyState >= 2) {
+              currentVideo.play().catch(() => {});
+            } else {
+              currentVideo.addEventListener(
+                'canplay',
+                () => {
+                  if (!state.disposed && state.config?.motionMode !== 'static' && !document.hidden) {
+                    currentVideo.play().catch(() => {});
+                  }
+                },
+                { once: true }
+              );
+            }
           }
           state.lastMediaKey = mediaKey;
           return;
@@ -2150,22 +2242,34 @@ export function buildInjectionExpression(initialPayload) {
         video.dataset.gwtVideoKey = videoBaseKey;
         video.crossOrigin = 'anonymous';
         video.src = src;
+        video.defaultMuted = true;
         video.muted = true;
         video.loop = true;
         video.playsInline = true;
+        video.setAttribute('muted', '');
+        video.setAttribute('loop', '');
+        video.setAttribute('playsinline', '');
         video.autoplay = cfg.motionMode !== 'static' && !document.hidden;
         video.preload = 'auto';
+        video.addEventListener('error', () => {
+          state.errorMsg = '当前视频编码暂不被浏览器支持，建议转为 H.264 MP4 或 WebM';
+          if (state.panelOpen && !state.isDragging) renderPanel();
+        });
         video.addEventListener('loadeddata', () => {
           const forceEx = state.pendingForceExtract;
           state.pendingForceExtract = false;
           extractPaletteFromMediaElement(video, 'video:' + videoBaseKey, { force: forceEx });
-          if (cfg.motionMode === 'static' || document.hidden) {
+          if (state.config?.motionMode === 'static' || document.hidden) {
             try { video.pause(); } catch {}
+          } else {
+            video.play().catch(() => {});
           }
         }, { once: true });
         if (cfg.motionMode !== 'static' && !document.hidden) {
           video.addEventListener('canplay', () => {
-            video.play().catch(() => {});
+            if (!state.disposed && state.config?.motionMode !== 'static' && !document.hidden) {
+              video.play().catch(() => {});
+            }
           }, { once: true });
         }
         wrap.appendChild(video);
@@ -2492,7 +2596,7 @@ export function buildInjectionExpression(initialPayload) {
       const prevScrollTop = panelShadow.querySelector('.panel')?.scrollTop || 0;
 
       const cfg = state.config || {};
-      const lightClass = isLightHost() ? 'panel light' : 'panel';
+      const lightClass = isLightEffective() ? 'panel light' : 'panel';
 
       const presetsHtml = (state.presets || [])
         .map(
@@ -2921,7 +3025,17 @@ export function buildInjectionExpression(initialPayload) {
         btn.addEventListener('click', () => {
           state.pendingForceExtract = true;
           state.lastExtractedKey = '';
-          commitPatch({ wallpaperMode: 'preset', presetId: btn.dataset.preset }, true);
+          commitPatch(
+            {
+              wallpaperMode: 'preset',
+              presetId: btn.dataset.preset,
+              wallpaperFit: 'cover',
+              wallpaperScale: 1,
+              wallpaperOffsetX: 0,
+              wallpaperOffsetY: 0,
+            },
+            true
+          );
           renderPanel();
         });
       });
@@ -2981,7 +3095,17 @@ export function buildInjectionExpression(initialPayload) {
         el.addEventListener('click', () => {
           state.pendingForceExtract = true;
           state.lastExtractedKey = '';
-          commitPatch({ wallpaperMode: 'custom', customWallpaperPath: el.dataset.usePath }, true);
+          commitPatch(
+            {
+              wallpaperMode: 'custom',
+              customWallpaperPath: el.dataset.usePath,
+              wallpaperFit: 'cover',
+              wallpaperScale: 1,
+              wallpaperOffsetX: 0,
+              wallpaperOffsetY: 0,
+            },
+            true
+          );
         });
       });
 
@@ -3239,9 +3363,19 @@ export function buildInjectionExpression(initialPayload) {
     function syncSidebarBackdropMetrics() {
       const root = document.getElementById(WP_ROOT_ID);
       if (!root) return;
-      leftLayerEl = root.querySelector('.agy-gwt-sb-left');
-      rightLayerEl = root.querySelector('.agy-gwt-sb-right');
-      if (!leftLayerEl || !rightLayerEl) return;
+      const nextLeftLayer = root.querySelector('.agy-gwt-sb-left');
+      const nextRightLayer = root.querySelector('.agy-gwt-sb-right');
+      if (!nextLeftLayer || !nextRightLayer) return;
+      if (nextLeftLayer !== leftLayerEl) {
+        leftLayerEl = nextLeftLayer;
+        lastLeftSbW = -1;
+        leftPanelW = 384;
+      }
+      if (nextRightLayer !== rightLayerEl) {
+        rightLayerEl = nextRightLayer;
+        lastRightSbW = -1;
+        rightPanelW = 384;
+      }
 
       const { nextLeft, nextRight } = resolveSidebarPaneElements();
       if (typeof ResizeObserver === 'function') {
@@ -3482,6 +3616,7 @@ export function buildInjectionExpression(initialPayload) {
           '--gwt-wp-opacity',
           '--gwt-wp-blur',
           '--gwt-wp-filter',
+          '--gwt-wp-backing',
           '--gwt-wp-scale',
           '--gwt-wp-tx',
           '--gwt-wp-ty',

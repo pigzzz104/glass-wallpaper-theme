@@ -1,0 +1,49 @@
+# 更新日志
+
+本文件记录 Glass Wallpaper Theme 的版本演进与关键变更。`v1.0.0` 至 `v2.0.12` 阶段为本地原地开发，在 `v2.0.12` 建立首个 Git 基线并按真实开发记录归档；自 `v2.1.0` 起按提交与标签完整追踪。
+
+## v2.1.0
+
+### 进程生命周期与桥接服务
+- 租约文件增加 `supervised` 标记，MCP 托管守护进程启动时通过 `POST /api/internal/yield` 平滑接管非托管旧进程；存在活跃托管守护进程时以退出码 `75` 退出，由 `mcp-entry.mjs` 改为每 15 秒本地读租约文件检查，消除每 1.5 秒反复拉起 Node 进程的问题。
+- 更正 `bridge-server.mjs` 端口回退回调中 `onListen` 变量名拼写错误，消除端口占用触发的未捕获异常。
+- `daemon.mjs` 主入口判断改用 `pathToFileURL(resolve(process.argv[1])).href === import.meta.url`，兼容 Windows 路径及含空格、中文路径，并保持定时轮询句柄引用以防文件监听失效时静默退出。
+- `bridge-server.mjs` 改为按 UTF-8 字节长度校验 Token，增加 HTTP 处理顶层异常兜底、文件流 `error` 与 `res.close` 销毁逻辑、以及后缀 `Range` 请求解析。
+- 二进制壁纸上传改为流式写盘，替代整块内存缓冲区拼接；壁纸接口支持 `ETag` 与 `304` 条件缓存。
+- CDP 注入前检测 Antigravity 宿主 DOM 特征，避免误注入内置浏览器打开的本地开发页面。
+- `config-store.mjs` 将缺省 `motionMode` 归一化为 `'static'`；`color-palette.mjs` 为写回插件 `themes/` 目录增加只读容错与临时文件清理；`launcher.mjs` 为 Windows 快捷方式扫描增加 30 秒缓存。
+
+### 侧栏面板与设置逻辑统一
+- 抽离共用模块 `src/settings-actions.mjs`，统一 Bridge 与 Sidecar 两侧的配置保存、视频与动图自动开启动态、自适应主题同步与恢复默认逻辑。
+- `sidecar-entry.mjs` 注入 `/preload.js`，补齐 `GET /api/wallpaper` 媒体路由与 `DELETE /api/user-wallpaper` 删除路由，超过 25MB 的视频缩略图返回轻量 SVG 占位。
+- `ui/settings-panel.html` 接入 `window.sidecar.fetch` 与 `X-Sidecar-Token` 鉴权，侧栏模式使用 JSON Base64 上传，Bridge 模式沿用流式二进制上传，并为全部动态文本与文件名补齐 HTML 转义。
+
+### GPU、内存优化与界面细节
+- 壁纸模糊半径为 0 时输出 `filter: none`，消除 `blur(0px)` 空滤镜；左右侧栏模糊层初始宽度由 `720px` 收紧至 `384px`，保留 `translate3d` 位移动画。
+- `renderWallpaper` 将缓存键判定前移到 `transformDataSvgUri` 之前，命中缓存时跳过 325KB 原生 SVG 解码；静态光栅化改为 `image/webp` 并在编码回调中释放 Canvas 缓冲。
+- 清理滑块拖拽全局 `blur` 监听器累积，支持 React 替换 `[data-browser-hole="true"]` 节点后重绑 `ResizeObserver` 并在侧栏拖拽时同步刷新挖洞遮罩，路由 Hook 卸载时保护外部插件调用链，过滤无关 `body.class` 变更。
+- 通过纯 CSS `:has()` 将同级 `<fieldset>` 内的 `[data-testid="idle-status-text"]` 运行状态条与上方助手回复气泡无缝拼接，正文尚未输出时由状态条独立展示圆角气泡，保留 `autoscroll-viewport` 原生滚动边缘渐隐。
+- 同步更新 `plugin.json` 与 `page-bundle.mjs` 版本号至 `2.1.0`。
+
+## v2.0.12
+
+### 界面重构与高帧率动画
+- `v2.0.12`：移除浏览器原生颜色输入框，在顶栏悬浮面板与侧栏面板提供就地展开的液态玻璃内置 HSV 取色器、色相滑条、`#HEX` 输入与 `EyeDropper` 屏幕取色。
+- `v2.0.11`：关闭自适应主题色时自动收起色板区，默认高亮首位壁纸主色，自定义色块采用彩虹色环样式。
+- `v2.0.10`：自定义壁纸改为一体化点击与拖放上传区配合 2 列缩略图卡片网格，按需显示动态效果开关并在导入视频或动图时自动开启，支持 `.webp`、`.apng`、`.avif`、`.m4v`、`.ogv`、`.mkv`。
+- `v2.0.8`：重构侧边栏开关动画为单层固定宽度羽化层配合 GPU `translate3d` 位移与零回流 `ResizeObserver`，静态 SVG 一次性光栅化，提升选字浮层与提示条可读性，并将背景压暗层改为中性暗色 `#0a0e18`。
+
+## v2.0.0 至 v2.0.7
+
+### 全局纯 CSS 液态玻璃材质
+- 全量迁移至 `color-mix(in oklab, ...)` 与纯 CSS 液态玻璃光学令牌，提供镜面高光强度与玻璃色泽增艳调节。
+- 解除对话区 `.isolate` 截断，覆盖主对话区、侧边栏、弹窗、菜单、插件页、自动化页、设置弹窗、终端、编辑器以及内置浏览器 `clip-path` 挖洞避让。
+- 将菜单与助手气泡的 `backdrop-filter` 下沉到 `::before` 伪元素，消除二级菜单穿字与进场变形闪动，并约束气泡内宽 Markdown 表格横向滚动。
+
+## v1.0.0 至 v1.3.6
+
+### 核心架构与自适应主题
+- 建立 0 工具 MCP Stdio 宿主进程、后台 CDP 守护进程、本地回环 HTTP 桥接、Sidecar 侧栏设置页、顶栏悬浮 Shadow DOM 面板与 CLI 脚本。
+- 支持兼容式 CDP 调试启动器自动探测与复用，并可在无兼容启动器时生成独立启动入口。
+- 实现深浅双套自适应配色与 WCAG AA 对比度校验，切换壁纸时单次 48×48 画布取色并落盘固定；将运行时配置与自定义壁纸目录迁至 `~/.gemini/glass-wallpaper-theme-data/`。
+- 统一全部透明度滑块为 0% 至 100% 透明度语义，补齐壁纸适配模式、缩放与位置偏移调节。

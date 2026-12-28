@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.0.12';
+export const BUNDLE_VERSION = '2.1.0';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -34,7 +34,7 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell >
   position: absolute;
   inset: 0;
   opacity: var(--gwt-wp-opacity, 0.85);
-  filter: blur(var(--gwt-wp-blur, 0px));
+  filter: var(--gwt-wp-filter, none);
   transform: translate3d(var(--gwt-wp-tx, 0%), var(--gwt-wp-ty, 0%), 0) scale(var(--gwt-wp-scale, 1));
   transform-origin: center center;
   will-change: transform;
@@ -60,7 +60,7 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell >
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 720px;
+  width: 384px;
   pointer-events: none;
   visibility: hidden;
   opacity: 0;
@@ -77,12 +77,12 @@ html:not([data-agy-gwt-sidebar="1"]) #agy-gwt-wallpaper-root .agy-gwt-sb-backdro
 
 #agy-gwt-wallpaper-root .agy-gwt-sb-left {
   left: 0;
-  transform: translate3d(-720px, 0, 0);
+  transform: translate3d(-384px, 0, 0);
 }
 
 #agy-gwt-wallpaper-root .agy-gwt-sb-right {
   right: 0;
-  transform: translate3d(720px, 0, 0);
+  transform: translate3d(384px, 0, 0);
 }
 
 #agy-gwt-wallpaper-root .agy-gwt-sb-blur,
@@ -651,6 +651,87 @@ html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="a
 }
 
 html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent);
+  background-image: var(--gwt-lg-sheen, none);
+  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
+  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
+}
+
+/* 当回复下方紧跟后台运行状态条时，无缝收平底边并向下承接为同一磨砂气泡 */
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)):has(+ fieldset [data-testid="idle-status-text"]) {
+  margin-bottom: -2px !important;
+  padding-bottom: 8px !important;
+  border-bottom: none !important;
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"] + fieldset:has([data-testid="idle-status-text"]) [data-testid="cascade-system-message-toolbar"] {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"] + fieldset:has([data-testid="idle-status-text"]) [data-testid="cascade-system-message-toolbar"] > :not([data-testid="idle-status-text"]) {
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)) + fieldset [data-testid="idle-status-text"] {
+  position: relative;
+  contain: layout style;
+  display: flex !important;
+  align-items: center;
+  width: 100% !important;
+  box-sizing: border-box;
+  padding: 6px 18px 12px 18px !important;
+  margin: 0 0 10px 0 !important;
+  border-radius: 0 0 var(--gwt-bubble-radius, 20px) var(--gwt-bubble-radius, 20px) !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--gwt-lg-border, var(--glass-border, rgba(255, 255, 255, 0.24))) !important;
+  border-top: none !important;
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)) + fieldset [data-testid="idle-status-text"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent);
+  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
+  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:not(:has(> :not(.sr-only):not(:empty))) + fieldset [data-testid="idle-status-text"] {
+  position: relative;
+  contain: layout style;
+  display: flex !important;
+  align-items: center;
+  width: 100% !important;
+  box-sizing: border-box;
+  padding: 12px 18px !important;
+  margin: 6px 0 10px 0 !important;
+  border-radius: var(--gwt-bubble-radius, 20px) !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--gwt-lg-border, var(--glass-border, rgba(255, 255, 255, 0.24))) !important;
+  box-shadow: var(--gwt-lg-card-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.35)) !important;
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:not(:has(> :not(.sr-only):not(:empty))) + fieldset [data-testid="idle-status-text"]::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -1671,6 +1752,7 @@ export function buildInjectionExpression(initialPayload) {
       const bbBlur = Number(cfg.bubbleBlur ?? 8);
       html.style.setProperty('--gwt-wp-opacity', String(cfg.wallpaperOpacity ?? 0.85));
       html.style.setProperty('--gwt-wp-blur', blurPx + 'px');
+      html.style.setProperty('--gwt-wp-filter', blurPx > 0 ? 'blur(' + blurPx + 'px)' : 'none');
       html.style.setProperty('--gwt-wp-scale', String(effectiveScale));
       html.style.setProperty('--gwt-wp-tx', Number(cfg.wallpaperOffsetX || 0) + '%');
       html.style.setProperty('--gwt-wp-ty', Number(cfg.wallpaperOffsetY || 0) + '%');
@@ -1932,22 +2014,21 @@ export function buildInjectionExpression(initialPayload) {
         const vw = Math.max(window.innerWidth || 1440, 1280);
         const vh = Math.max(window.innerHeight || 900, 800);
         const isSvg = (imgEl.getAttribute('src') || '').startsWith('data:image/svg+xml');
+        const maxW = Math.min(Math.round(vw * dpr), 2048);
+        const maxH = Math.min(Math.round(vh * dpr), 1440);
         let tw = imgEl.naturalWidth || 0;
         let th = imgEl.naturalHeight || 0;
         if (isSvg || tw < 640 || th < 360) {
           const aspect = tw > 0 && th > 0 ? tw / th : vw / vh;
-          tw = Math.min(Math.round(vw * dpr), 2560);
+          tw = maxW;
           th = Math.max(1, Math.round(tw / aspect));
-          if (th < Math.round(vh * dpr) && aspect > 0) {
-            th = Math.min(Math.round(vh * dpr), 1800);
-            tw = Math.min(Math.round(th * aspect), 2560);
+          if (th < maxH && aspect > 0) {
+            th = maxH;
+            tw = Math.min(Math.round(th * aspect), maxW);
           }
-        } else {
-          const maxDim = 2560;
-          if (tw > maxDim) {
-            th = Math.max(1, Math.round((th * maxDim) / tw));
-            tw = maxDim;
-          }
+        } else if (tw > maxW) {
+          th = Math.max(1, Math.round((th * maxW) / tw));
+          tw = maxW;
         }
         const canvas = document.createElement('canvas');
         canvas.width = tw;
@@ -1957,6 +2038,8 @@ export function buildInjectionExpression(initialPayload) {
         ctx.drawImage(imgEl, 0, 0, tw, th);
         canvas.toBlob(
           (blob) => {
+            canvas.width = 0;
+            canvas.height = 0;
             if (!blob || state.disposed || state.lastMediaKey !== expectedMediaKey || !imgEl.isConnected) return;
             const nextUrl = URL.createObjectURL(blob);
             revokeRasterBlobUrl();
@@ -1964,7 +2047,8 @@ export function buildInjectionExpression(initialPayload) {
             imgEl.dataset.gwtRasterized = '1';
             imgEl.src = nextUrl;
           },
-          'image/png'
+          'image/webp',
+          0.92
         );
       } catch {
         // 光栅化失败时保留原图
@@ -2002,12 +2086,14 @@ export function buildInjectionExpression(initialPayload) {
         const nativeSrc = liveNativeSrc || readCachedNativeSrc(mode);
         if (nativeSrc) {
           mediaType = 'image';
-          src = transformDataSvgUri(nativeSrc, {
-            freeze: cfg.motionMode === 'static',
-            fit: cfg.wallpaperFit || 'cover',
-          });
           contentKey = 'native:' + mode + ':' + nativeSrc.length + ':' + nativeSrc.slice(-48);
           mediaKey = contentKey + ':' + cfg.motionMode + ':' + (cfg.wallpaperFit || 'cover');
+          if (state.lastMediaKey !== mediaKey || !wrap.firstElementChild) {
+            src = transformDataSvgUri(nativeSrc, {
+              freeze: cfg.motionMode === 'static',
+              fit: cfg.wallpaperFit || 'cover',
+            });
+          }
         } else {
           mediaType = 'image';
           src = apiUrl('/api/wallpaper', {
@@ -2179,6 +2265,7 @@ export function buildInjectionExpression(initialPayload) {
         const userScale = Number(state.config?.wallpaperScale ?? 1);
         const effectiveScale = Math.round(userScale * (px > 0 ? 1.05 : 1) * 1000) / 1000;
         html.style.setProperty('--gwt-wp-blur', px + 'px');
+        html.style.setProperty('--gwt-wp-filter', px > 0 ? 'blur(' + px + 'px)' : 'none');
         html.style.setProperty('--gwt-wp-scale', String(effectiveScale));
       } else if (key === 'wallpaperScale') {
         const px = Number(state.config?.wallpaperBlur || 0);
@@ -2376,8 +2463,23 @@ export function buildInjectionExpression(initialPayload) {
       host.style.bottom = 'auto';
     }
 
+    function escapeHtml(raw) {
+      return String(raw ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    let activeSliderCleanup = null;
+
     function renderPanel() {
       if (!state.panelOpen || state.isDragging) return;
+      if (activeSliderCleanup) {
+        activeSliderCleanup();
+        activeSliderCleanup = null;
+      }
       let host = document.getElementById(PANEL_HOST_ID);
       if (!host) {
         host = document.createElement('div');
@@ -2398,9 +2500,9 @@ export function buildInjectionExpression(initialPayload) {
             '<button class="preset-btn' +
             (cfg.wallpaperMode === 'preset' && cfg.presetId === p.id ? ' active' : '') +
             '" data-preset="' +
-            p.id +
+            escapeHtml(p.id) +
             '">' +
-            p.label +
+            escapeHtml(p.label) +
             '</button>'
         )
         .join('');
@@ -2409,9 +2511,9 @@ export function buildInjectionExpression(initialPayload) {
         .slice(0, 8)
         .map((w) => {
           const isActive = cfg.wallpaperMode === 'custom' && cfg.customWallpaperPath === w.path;
-          const safeName = w.name.replace(/"/g, '&quot;');
-          const safePath = w.path.replace(/"/g, '&quot;');
-          const thumbUrl = apiUrl('/api/wallpaper', { file: w.name, motion: 'static' });
+          const safeName = escapeHtml(w.name);
+          const safePath = escapeHtml(w.path);
+          const thumbUrl = escapeHtml(apiUrl('/api/wallpaper', { file: w.name, motion: 'static', v: w.mtimeMs || 0 }));
           const mediaEl =
             w.kind === 'video'
               ? '<video src="' + thumbUrl + '" muted preload="metadata" playsinline></video><span class="wp-card-badge">视频</span>'
@@ -2490,7 +2592,7 @@ export function buildInjectionExpression(initialPayload) {
             (cfg.motionMode === 'dynamic' ? ' checked' : '') +
             '><span></span></label></div>'
           : '') +
-        (state.errorMsg ? '<div class="status-msg">' + state.errorMsg + '</div>' : '') +
+        (state.errorMsg ? '<div class="status-msg">' + escapeHtml(state.errorMsg) + '</div>' : '') +
         '</div>' +
         '<div class="section">' +
         '<div class="section-title">主题配色</div>' +
@@ -2900,7 +3002,15 @@ export function buildInjectionExpression(initialPayload) {
         const inp = $(inputSel);
         const lbl = $(valSel);
         if (!inp) return;
+        const removeGlobalListeners = () => {
+          window.removeEventListener('pointerup', finishDrag);
+          window.removeEventListener('blur', finishDrag);
+          if (activeSliderCleanup === removeGlobalListeners) {
+            activeSliderCleanup = null;
+          }
+        };
         const finishDrag = () => {
+          removeGlobalListeners();
           if (!state.isDragging) return;
           state.isDragging = false;
           const raw = Number(inp.value);
@@ -2910,9 +3020,11 @@ export function buildInjectionExpression(initialPayload) {
           persistSilentPatch({ [key]: val });
         };
         inp.addEventListener('pointerdown', () => {
+          if (activeSliderCleanup) activeSliderCleanup();
           state.isDragging = true;
-          window.addEventListener('pointerup', finishDrag, { once: true });
-          window.addEventListener('blur', finishDrag, { once: true });
+          activeSliderCleanup = removeGlobalListeners;
+          window.addEventListener('pointerup', finishDrag);
+          window.addEventListener('blur', finishDrag);
         });
         inp.addEventListener('input', () => {
           const raw = Number(inp.value);
@@ -2920,6 +3032,7 @@ export function buildInjectionExpression(initialPayload) {
           previewSliderValue(key, transform(raw));
         });
         inp.addEventListener('change', () => {
+          removeGlobalListeners();
           state.isDragging = false;
           const raw = Number(inp.value);
           if (lbl) lbl.textContent = format(raw);
@@ -3012,22 +3125,27 @@ export function buildInjectionExpression(initialPayload) {
       });
     }
 
+    let wrappedPushState = null;
+    let wrappedReplaceState = null;
+
     function installRouteHooks() {
       if (!origPushState && typeof history.pushState === 'function') {
         origPushState = history.pushState;
-        history.pushState = function (...args) {
+        wrappedPushState = function (...args) {
           const r = origPushState.apply(this, args);
-          onRouteChange();
+          if (!state.disposed) onRouteChange();
           return r;
         };
+        history.pushState = wrappedPushState;
       }
       if (!origReplaceState && typeof history.replaceState === 'function') {
         origReplaceState = history.replaceState;
-        history.replaceState = function (...args) {
+        wrappedReplaceState = function (...args) {
           const r = origReplaceState.apply(this, args);
-          onRouteChange();
+          if (!state.disposed) onRouteChange();
           return r;
         };
+        history.replaceState = wrappedReplaceState;
       }
       window.addEventListener('popstate', onRouteChange);
     }
@@ -3054,8 +3172,8 @@ export function buildInjectionExpression(initialPayload) {
     let rightPaneEl = null;
     let leftLayerEl = null;
     let rightLayerEl = null;
-    let leftPanelW = 720;
-    let rightPanelW = 720;
+    let leftPanelW = 384;
+    let rightPanelW = 384;
     let lastLeftSbW = -1;
     let lastRightSbW = -1;
     const SB_FEATHER_PX = 72;
@@ -3068,13 +3186,17 @@ export function buildInjectionExpression(initialPayload) {
         if (w === lastLeftSbW) return;
         lastLeftSbW = w;
         if (w <= 2) {
+          if (leftPanelW > 384) {
+            leftPanelW = 384;
+            layer.style.width = leftPanelW + 'px';
+          }
           layer.style.visibility = 'hidden';
           layer.style.opacity = '0';
           layer.style.transform = 'translate3d(' + (-leftPanelW) + 'px, 0, 0)';
           return;
         }
         if (w + SB_FEATHER_PX > leftPanelW) {
-          leftPanelW = Math.ceil((w + SB_FEATHER_PX + 120) / 64) * 64;
+          leftPanelW = Math.ceil((w + SB_FEATHER_PX + 64) / 64) * 64;
           layer.style.width = leftPanelW + 'px';
         }
         layer.style.visibility = 'visible';
@@ -3084,13 +3206,17 @@ export function buildInjectionExpression(initialPayload) {
         if (w === lastRightSbW) return;
         lastRightSbW = w;
         if (w <= 2) {
+          if (rightPanelW > 384) {
+            rightPanelW = 384;
+            layer.style.width = rightPanelW + 'px';
+          }
           layer.style.visibility = 'hidden';
           layer.style.opacity = '0';
           layer.style.transform = 'translate3d(' + rightPanelW + 'px, 0, 0)';
           return;
         }
         if (w + SB_FEATHER_PX > rightPanelW) {
-          rightPanelW = Math.ceil((w + SB_FEATHER_PX + 120) / 64) * 64;
+          rightPanelW = Math.ceil((w + SB_FEATHER_PX + 64) / 64) * 64;
           layer.style.width = rightPanelW + 'px';
         }
         layer.style.visibility = 'visible';
@@ -3131,6 +3257,9 @@ export function buildInjectionExpression(initialPayload) {
                 applySidebarTransform('right', width);
               }
             }
+            if (document.body && document.body.getAttribute('data-has-browser-hole') === 'true') {
+              syncBrowserHoleClip();
+            }
           });
         }
         if (nextLeft !== leftPaneEl) {
@@ -3158,6 +3287,7 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     let holeResizeObserver = null;
+    let observedHoleEl = null;
     function syncBrowserHoleClip() {
       const root = document.getElementById(WP_ROOT_ID);
       if (!root) return;
@@ -3168,18 +3298,28 @@ export function buildInjectionExpression(initialPayload) {
           try { holeResizeObserver.disconnect(); } catch {}
           holeResizeObserver = null;
         }
+        observedHoleEl = null;
         return;
       }
       const holeEl = document.querySelector('[data-browser-hole="true"]');
       if (!holeEl) {
         if (root.style.clipPath) root.style.clipPath = '';
+        observedHoleEl = null;
         return;
       }
-      if (!holeResizeObserver && typeof ResizeObserver === 'function') {
-        holeResizeObserver = new ResizeObserver(() => {
-          if (!state.disposed) syncBrowserHoleClip();
-        });
-        holeResizeObserver.observe(holeEl);
+      if (typeof ResizeObserver === 'function') {
+        if (!holeResizeObserver) {
+          holeResizeObserver = new ResizeObserver(() => {
+            if (!state.disposed) syncBrowserHoleClip();
+          });
+        }
+        if (holeEl !== observedHoleEl) {
+          if (observedHoleEl) {
+            try { holeResizeObserver.unobserve(observedHoleEl); } catch {}
+          }
+          observedHoleEl = holeEl;
+          try { holeResizeObserver.observe(holeEl); } catch {}
+        }
       }
       const rootRect = root.getBoundingClientRect();
       const holeRect = holeEl.getBoundingClientRect();
@@ -3203,15 +3343,31 @@ export function buildInjectionExpression(initialPayload) {
       positionPanelHost(document.getElementById(PANEL_HOST_ID));
     }
 
+    let lastObservedLight = null;
+    let lastObservedHole = null;
+
     function startBodyModeObserver() {
       if (observer || !document.body) return;
+      lastObservedLight = isLightHost();
+      lastObservedHole = document.body.getAttribute('data-has-browser-hole') === 'true';
       observer = new MutationObserver(() => {
         if (state.disposed) return;
-        syncHostColorMode();
-        applyLiquidGlassTokens();
-        syncBrowserHoleClip();
-        renderWallpaper();
-        if (state.panelOpen && !state.isDragging) renderPanel();
+        const nextLight = isLightHost();
+        const nextHole = document.body.getAttribute('data-has-browser-hole') === 'true';
+        const lightChanged = nextLight !== lastObservedLight;
+        const holeChanged = nextHole !== lastObservedHole;
+        if (!lightChanged && !holeChanged) return;
+        lastObservedLight = nextLight;
+        lastObservedHole = nextHole;
+        if (holeChanged) {
+          syncBrowserHoleClip();
+        }
+        if (lightChanged) {
+          syncHostColorMode();
+          applyLiquidGlassTokens();
+          renderWallpaper();
+          if (state.panelOpen && !state.isDragging) renderPanel();
+        }
       });
       observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-has-browser-hole'] });
     }
@@ -3258,10 +3414,15 @@ export function buildInjectionExpression(initialPayload) {
           try { observer.disconnect(); } catch {}
           observer = null;
         }
+        if (activeSliderCleanup) {
+          activeSliderCleanup();
+          activeSliderCleanup = null;
+        }
         if (holeResizeObserver) {
           try { holeResizeObserver.disconnect(); } catch {}
           holeResizeObserver = null;
         }
+        observedHoleEl = null;
         if (sidebarResizeObserver) {
           try { sidebarResizeObserver.disconnect(); } catch {}
           sidebarResizeObserver = null;
@@ -3289,12 +3450,18 @@ export function buildInjectionExpression(initialPayload) {
         window.removeEventListener('resize', onWindowResize);
         window.removeEventListener('popstate', onRouteChange);
         if (origPushState) {
-          history.pushState = origPushState;
+          if (history.pushState === wrappedPushState) {
+            history.pushState = origPushState;
+          }
           origPushState = null;
+          wrappedPushState = null;
         }
         if (origReplaceState) {
-          history.replaceState = origReplaceState;
+          if (history.replaceState === wrappedReplaceState) {
+            history.replaceState = origReplaceState;
+          }
           origReplaceState = null;
+          wrappedReplaceState = null;
         }
         document.querySelectorAll('[data-agy-gwt-main-col="1"]').forEach((el) => el.removeAttribute('data-agy-gwt-main-col'));
         for (const id of [STYLE_ID, PALETTE_STYLE_ID, WP_ROOT_ID, TRIGGER_ID, PANEL_HOST_ID]) {
@@ -3314,6 +3481,7 @@ export function buildInjectionExpression(initialPayload) {
         for (const prop of [
           '--gwt-wp-opacity',
           '--gwt-wp-blur',
+          '--gwt-wp-filter',
           '--gwt-wp-scale',
           '--gwt-wp-tx',
           '--gwt-wp-ty',

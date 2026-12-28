@@ -271,8 +271,18 @@ function inspectIdeArgv(homeDir = homedir(), env = process.env) {
   }
 }
 
-async function detectWindowsShortcutLaunchers() {
+const WIN_SHORTCUT_CACHE_TTL_MS = 30_000;
+let winShortcutCache = { ts: 0, items: [] };
+
+export function invalidateLauncherCache() {
+  winShortcutCache = { ts: 0, items: [] };
+}
+
+async function detectWindowsShortcutLaunchers({ force = false } = {}) {
   if (process.platform !== 'win32') return [];
+  if (!force && winShortcutCache.ts > 0 && Date.now() - winShortcutCache.ts < WIN_SHORTCUT_CACHE_TTL_MS) {
+    return winShortcutCache.items;
+  }
   const ps = `
 $ws = New-Object -ComObject WScript.Shell
 $dirs = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))
@@ -299,7 +309,7 @@ $out | ConvertTo-Json -Compress
   try {
     const parsed = JSON.parse(res.stdout);
     const arr = Array.isArray(parsed) ? parsed : [parsed];
-    return arr
+    const items = arr
       .filter((item) => item && item.path)
       .map((item) => ({
         name: String(item.name || basename(item.path)),
@@ -308,6 +318,8 @@ $out | ConvertTo-Json -Compress
         provider: 'windows-shortcut',
         priority: 20,
       }));
+    winShortcutCache = { ts: Date.now(), items };
+    return items;
   } catch {
     return [];
   }
@@ -321,7 +333,9 @@ export async function inspectLauncherStatus(options = {}) {
   const [cdp, hostApp, winLaunchers] = await Promise.all([
     discoverAntigravityTargets(env),
     Promise.resolve(resolveHostApp({ platform, homeDir, env })),
-    platform === 'win32' ? detectWindowsShortcutLaunchers() : Promise.resolve([]),
+    platform === 'win32'
+      ? detectWindowsShortcutLaunchers({ force: Boolean(options.forceRefresh) })
+      : Promise.resolve([]),
   ]);
 
   let detectedLaunchers = [];
@@ -565,13 +579,14 @@ export async function installCompatibleLauncher({ forceOwn = false } = {}) {
     };
   }
 
+  invalidateLauncherCache();
   return {
     ok: true,
     reused: false,
     message: created?.path ? `已生成兼容启动器：${created.path}` : '已完成启动入口配置',
     launcher: created,
     ideArgv: ideRes,
-    status: await inspectLauncherStatus(),
+    status: await inspectLauncherStatus({ forceRefresh: true }),
   };
 }
 
@@ -595,10 +610,11 @@ export async function uninstallOwnLauncher() {
       removed.push(desktopFile);
     }
   }
+  invalidateLauncherCache();
   return {
     ok: true,
     removed,
-    status: await inspectLauncherStatus(),
+    status: await inspectLauncherStatus({ forceRefresh: true }),
   };
 }
 

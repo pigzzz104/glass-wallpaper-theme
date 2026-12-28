@@ -2,10 +2,13 @@ import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PLUGIN_MANIFEST_FILE } from './paths.mjs';
+import { PLUGIN_MANIFEST_FILE, resolveLeaseFilePath } from './paths.mjs';
 
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 const DAEMON_SCRIPT = join(SRC_DIR, 'daemon.mjs');
+const STANDBY_EXIT_CODE = 75;
+const STANDBY_CHECK_INTERVAL_MS = 15_000;
+const LEASE_TTL_MS = 25_000;
 
 const SUPPORTED_MCP_VERSIONS = new Set(['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
 const DEFAULT_MCP_VERSION = '2025-03-26';
@@ -93,6 +96,30 @@ function shouldSkipDaemon(ppid) {
   });
 }
 
+function isPidAlive(pid) {
+  const num = Number(pid);
+  if (!Number.isInteger(num) || num <= 0) return false;
+  try {
+    process.kill(num, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+function hasActiveSupervisedLease() {
+  try {
+    const leasePath = resolveLeaseFilePath();
+    if (!existsSync(leasePath)) return false;
+    const lease = JSON.parse(readFileSync(leasePath, 'utf8'));
+    if (!lease || lease.supervised !== true) return false;
+    if (Date.now() - Number(lease.updatedAtMs || 0) >= LEASE_TTL_MS) return false;
+    return isPidAlive(lease.pid);
+  } catch {
+    return false;
+  }
+}
+
 function startSupervisor() {
   const version = readServerVersion();
   let shuttingDown = false;
@@ -101,8 +128,22 @@ function startSupervisor() {
   let crashCount = 0;
   let lastSpawnMs = 0;
 
+  function scheduleRespawn(delayMs) {
+    if (shuttingDown) return;
+    if (respawnTimer) clearTimeout(respawnTimer);
+    respawnTimer = setTimeout(() => {
+      respawnTimer = null;
+      spawnDaemon();
+    }, delayMs);
+  }
+
   function spawnDaemon() {
     if (shuttingDown) return;
+    if (hasActiveSupervisedLease()) {
+      crashCount = 0;
+      scheduleRespawn(STANDBY_CHECK_INTERVAL_MS);
+      return;
+    }
     lastSpawnMs = Date.now();
     const spawnArgs = /--max-semi-space-size/.test(String(process.env.NODE_OPTIONS || ''))
       ? [DAEMON_SCRIPT]
@@ -129,19 +170,20 @@ function startSupervisor() {
     child.on('exit', (code) => {
       if (daemonChild === child) daemonChild = null;
       if (shuttingDown) return;
+      if (code === STANDBY_EXIT_CODE) {
+        crashCount = 0;
+        scheduleRespawn(STANDBY_CHECK_INTERVAL_MS);
+        return;
+      }
       const elapsed = Date.now() - lastSpawnMs;
-      let delayMs = code === 0 ? 1500 : 800;
-      if (code !== 0 && elapsed < 10_000) {
+      let delayMs = code === 0 ? 5000 : 1000;
+      if (elapsed < 10_000) {
         crashCount += 1;
-        delayMs = Math.min(30_000, 1000 * 2 ** Math.min(crashCount - 1, 5));
+        delayMs = Math.min(30_000, 1000 * 2 ** Math.min(crashCount, 5));
       } else {
         crashCount = 0;
       }
-      if (respawnTimer) clearTimeout(respawnTimer);
-      respawnTimer = setTimeout(() => {
-        respawnTimer = null;
-        spawnDaemon();
-      }, delayMs);
+      scheduleRespawn(delayMs);
     });
 
     child.on('error', () => {

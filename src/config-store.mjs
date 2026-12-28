@@ -129,7 +129,12 @@ export function normalizeConfig(raw) {
   const wallpaperMode = ['follow-native', 'preset', 'custom', 'none'].includes(src.wallpaperMode)
     ? src.wallpaperMode
     : DEFAULT_CONFIG.wallpaperMode;
-  const motionMode = src.motionMode === 'static' ? 'static' : 'dynamic';
+  const motionMode =
+    src.motionMode === 'dynamic'
+      ? 'dynamic'
+      : src.motionMode === 'static'
+        ? 'static'
+        : DEFAULT_CONFIG.motionMode;
   const wallpaperFit = ['cover', 'contain', 'fill'].includes(src.wallpaperFit)
     ? src.wallpaperFit
     : DEFAULT_CONFIG.wallpaperFit;
@@ -277,10 +282,7 @@ export function listUserWallpapers() {
   return items.sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
-export function saveUserWallpaperFile(rawFilename, buffer) {
-  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
-    throw new Error('Empty wallpaper payload');
-  }
+export function prepareUserWallpaperTarget(rawFilename) {
   const origName = basename(String(rawFilename || 'wallpaper.png')).trim();
   const ext = extname(origName).toLowerCase();
   if (!ALL_WALLPAPER_EXTENSIONS.has(ext)) {
@@ -295,11 +297,23 @@ export function saveUserWallpaperFile(rawFilename, buffer) {
   mkdirSync(USER_WALLPAPERS_DIR, { recursive: true });
   const finalName = `${stem}-${Date.now().toString(36)}${ext}`;
   const destPath = join(USER_WALLPAPERS_DIR, finalName);
-  writeFileSync(destPath, buffer);
   return {
     name: finalName,
     path: destPath,
     kind: detectMediaKind(destPath),
+  };
+}
+
+export function saveUserWallpaperFile(rawFilename, buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new Error('Empty wallpaper payload');
+  }
+  const target = prepareUserWallpaperTarget(rawFilename);
+  writeFileSync(target.path, buffer);
+  return {
+    name: target.name,
+    path: target.path,
+    kind: target.kind,
     size: buffer.length,
   };
 }

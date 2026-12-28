@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { PLUGIN_ROOT } from './paths.mjs';
 
@@ -377,22 +377,34 @@ export function writeAdaptiveThemeFiles(extracted, accentOverride = '') {
     baseHex: extracted?.base || effectivePrimary,
   });
 
-  mkdirSync(THEMES_DIR, { recursive: true });
-  for (const [filePath, data] of [
-    [DARK_THEME_FILE, pair.dark],
-    [LIGHT_THEME_FILE, pair.light],
-  ]) {
-    const serialized = `${JSON.stringify(data, null, 2)}\n`;
-    try {
-      if (existsSync(filePath) && readFileSync(filePath, 'utf8') === serialized) {
-        continue;
+  try {
+    mkdirSync(THEMES_DIR, { recursive: true });
+    for (const [filePath, data] of [
+      [DARK_THEME_FILE, pair.dark],
+      [LIGHT_THEME_FILE, pair.light],
+    ]) {
+      const serialized = `${JSON.stringify(data, null, 2)}\n`;
+      try {
+        if (existsSync(filePath) && readFileSync(filePath, 'utf8') === serialized) {
+          continue;
+        }
+      } catch {
+        // 读取失败时重写
       }
-    } catch {
-      // 读取失败时重写
+      const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+      try {
+        writeFileSync(tmp, serialized, 'utf8');
+        renameSync(tmp, filePath);
+      } catch {
+        try {
+          if (existsSync(tmp)) unlinkSync(tmp);
+        } catch {
+          // 忽略临时文件清理失败
+        }
+      }
     }
-    const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-    writeFileSync(tmp, serialized, 'utf8');
-    renameSync(tmp, filePath);
+  } catch {
+    // 插件目录只读或不可写时仅保留运行时配色
   }
 
   return pair;

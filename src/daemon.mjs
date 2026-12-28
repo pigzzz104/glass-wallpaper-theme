@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, watch, writeFileSync } from 'node:fs';
-import { basename } from 'node:path';
+import http from 'node:http';
+import { basename, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { startBridgeServer } from './bridge-server.mjs';
 import { evaluateOnTarget } from './cdp-client.mjs';
 import { discoverAntigravityTargets } from './cdp-targets.mjs';
@@ -17,6 +19,7 @@ import { CONFIG_FILE, DATA_DIR, resolveLeaseFilePath } from './paths.mjs';
 const SYNC_ACTIVE_INTERVAL_MS = 15_000;
 const SYNC_IDLE_INTERVAL_MS = 5_000;
 const LEASE_TTL_MS = 25_000;
+export const STANDBY_EXIT_CODE = 75;
 
 function isPidAlive(pid) {
   const num = Number(pid);
@@ -60,6 +63,54 @@ function removeOwnLease(leasePath) {
   }
 }
 
+function requestBridgeYield(port, token, timeoutMs = 1200) {
+  return new Promise((resolveDone) => {
+    if (!port || !token) {
+      resolveDone(false);
+      return;
+    }
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      resolveDone(ok);
+    };
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: Number(port),
+        path: '/api/internal/yield',
+        method: 'POST',
+        headers: {
+          'X-Gwt-Token': token,
+          'Content-Length': 0,
+          Connection: 'close',
+        },
+        agent: false,
+      },
+      (res) => {
+        res.resume();
+        finish(res.statusCode >= 200 && res.statusCode < 300);
+      }
+    );
+    req.setTimeout(timeoutMs, () => {
+      req.destroy();
+      finish(false);
+    });
+    req.on('error', () => finish(false));
+    req.end();
+  });
+}
+
+async function waitForPidExit(pid, timeoutMs = 1500) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isPidAlive(pid)) return true;
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  return !isPidAlive(pid);
+}
+
 export async function runThemeDaemon({ once = false, disposeOnly = false } = {}) {
   const leasePath = resolveLeaseFilePath();
 
@@ -72,16 +123,32 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
     return { disposed: targets.length };
   }
 
+  const isSupervised = process.env.AGY_GWT_SUPERVISED === '1';
   const prevLease = readLease(leasePath);
-  if (
-    !once &&
-    prevLease &&
+  const prevAlive =
+    Boolean(prevLease) &&
     Number(prevLease.pid) !== process.pid &&
     Date.now() - Number(prevLease.updatedAtMs || 0) < LEASE_TTL_MS &&
-    isPidAlive(prevLease.pid)
-  ) {
-    // 已有存活的主守护进程接管 CDP
-    process.exit(0);
+    isPidAlive(prevLease.pid);
+
+  if (!once && prevAlive) {
+    if (isSupervised && !prevLease.supervised) {
+      const yielded = await requestBridgeYield(prevLease.bridgePort, prevLease.bridgeToken);
+      let exited = yielded ? await waitForPidExit(prevLease.pid, 1200) : false;
+      if (!exited) {
+        try {
+          process.kill(Number(prevLease.pid), 'SIGTERM');
+          exited = await waitForPidExit(prevLease.pid, 1200);
+        } catch {
+          exited = !isPidAlive(prevLease.pid);
+        }
+      }
+      if (!exited) {
+        process.exit(STANDBY_EXIT_CODE);
+      }
+    } else {
+      process.exit(STANDBY_EXIT_CODE);
+    }
   }
 
   let shuttingDown = false;
@@ -108,9 +175,13 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
       onConfigChanged: () => {
         void triggerSync(true);
       },
+      onYield: () => {
+        setTimeout(() => void shutdown({ dispose: false }), 20);
+      },
       getStatus: () => ({
         ...lastStatus,
         pid: process.pid,
+        supervised: isSupervised,
         bridgePort: bridge?.port || 0,
         bundleVersion: BUNDLE_VERSION,
       }),
@@ -143,6 +214,7 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
     if (once) return;
     writeLease(leasePath, {
       pid: process.pid,
+      supervised: isSupervised,
       bridgePort: bridge.port,
       bridgeToken: bridge.token,
       bundleVersion: BUNDLE_VERSION,
@@ -162,10 +234,15 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
       const discovery = await discoverAntigravityTargets();
       const payload = buildPayload();
       const probeExpr = `(() => {
+        const isHostApp = Boolean(
+          document.querySelector('.agy-shell, [data-main-content-body], [data-testid="conversation-view"], [data-tiling-pane], [data-plugin-theme-wallpaper]') ||
+          /\\btheme-standalone\\b/.test(document.body?.className || '')
+        );
         const api = window.__agyGlassTheme;
-        if (!api) return { alive: false };
+        if (!api) return { alive: false, isHostApp };
         return {
           alive: true,
+          isHostApp,
           version: api.version || '',
           bridgePort: api.bridgePort || 0,
           updatedAt: api.updatedAt || 0,
@@ -176,12 +253,14 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
       let injectedCount = 0;
 
       for (const target of discovery.targets) {
-        liveWsSet.add(target.wsUrl);
         try {
           const probeRes = await evaluateOnTarget(target.wsUrl, probeExpr, 2200);
           const snap = probeRes?.result?.result?.value;
+          if (!snap || snap.isHostApp !== true) {
+            continue;
+          }
+          liveWsSet.add(target.wsUrl);
           const needsInject =
-            !snap ||
             snap.alive !== true ||
             snap.version !== BUNDLE_VERSION ||
             Number(snap.bridgePort || 0) !== bridge.port;
@@ -274,7 +353,6 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
       await syncTargets(false);
       scheduleNextSync();
     }, delay);
-    syncTimer.unref?.();
   }
 
   await syncTargets(true);
@@ -329,7 +407,11 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
   return lastStatus;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const isMainEntry =
+  Boolean(process.argv[1]) &&
+  pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+
+if (isMainEntry) {
   const args = new Set(process.argv.slice(2));
   void runThemeDaemon({
     once: args.has('--once'),

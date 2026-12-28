@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import http from 'node:http';
 import { basename, extname, join } from 'node:path';
 import {
@@ -14,6 +14,7 @@ import {
   listPresets,
   listUserWallpapers,
   loadConfig,
+  prepareUserWallpaperTarget,
   resolveActiveWallpaperAsset,
   saveConfig,
   saveUserWallpaperFile,
@@ -34,8 +35,10 @@ const MAX_UPLOAD_BODY = 160 * 1024 * 1024;
 
 function verifyToken(actual, expected) {
   if (typeof actual !== 'string' || typeof expected !== 'string' || !expected) return false;
-  if (actual.length !== expected.length) return false;
-  return timingSafeEqual(Buffer.from(actual, 'utf8'), Buffer.from(expected, 'utf8'));
+  const actualBuf = Buffer.from(actual, 'utf8');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(actualBuf, expectedBuf);
 }
 
 function isAllowedOrigin(origin) {
@@ -74,6 +77,78 @@ function readBodyBuffer(req, maxBytes) {
     });
     req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
+  });
+}
+
+function streamRequestToUserWallpaper(req, rawFilename, maxBytes) {
+  const target = prepareUserWallpaperTarget(rawFilename);
+  const tmpPath = `${target.path}.${process.pid}.${Date.now()}.part`;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let total = 0;
+    const ws = createWriteStream(tmpPath);
+
+    const cleanup = () => {
+      try {
+        if (existsSync(tmpPath)) unlinkSync(tmpPath);
+      } catch {
+        // 忽略临时文件清理失败
+      }
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      ws.destroy();
+      cleanup();
+      reject(err);
+    };
+
+    ws.on('error', fail);
+    req.on('error', fail);
+    req.on('aborted', () => fail(Object.assign(new Error('Upload aborted'), { statusCode: 499 })));
+
+    req.on('data', (chunk) => {
+      if (settled) return;
+      total += chunk.length;
+      if (total > maxBytes) {
+        req.destroy();
+        fail(Object.assign(new Error('Payload too large'), { statusCode: 413 }));
+        return;
+      }
+      if (!ws.write(chunk)) {
+        req.pause();
+        ws.once('drain', () => {
+          if (!settled) req.resume();
+        });
+      }
+    });
+
+    req.on('end', () => {
+      if (settled) return;
+      ws.end();
+    });
+
+    ws.on('finish', () => {
+      if (settled) return;
+      if (total <= 0) {
+        fail(Object.assign(new Error('Empty wallpaper payload'), { statusCode: 400 }));
+        return;
+      }
+      try {
+        renameSync(tmpPath, target.path);
+        settled = true;
+        resolve({
+          name: target.name,
+          path: target.path,
+          kind: target.kind,
+          size: total,
+        });
+      } catch (err) {
+        fail(err);
+      }
+    });
   });
 }
 
@@ -118,7 +193,25 @@ function pickLocalWallpaperFile() {
   });
 }
 
-function streamMediaFile(req, res, filePath, { freezeSvg = false, svgFit = 'cover' } = {}) {
+function pipeFileSafely(res, filePath, options) {
+  const stream = createReadStream(filePath, options);
+  const cleanup = () => {
+    if (!stream.destroyed) stream.destroy();
+  };
+  res.once('close', cleanup);
+  stream.on('error', () => {
+    cleanup();
+    if (!res.headersSent) {
+      res.writeHead(404);
+      res.end('Not found');
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  });
+  stream.pipe(res);
+}
+
+function streamMediaFile(req, res, filePath, { freezeSvg = false, svgFit = 'cover', immutableHint = false } = {}) {
   if (!filePath || !existsSync(filePath)) {
     res.writeHead(404);
     res.end('Not found');
@@ -140,9 +233,28 @@ function streamMediaFile(req, res, filePath, { freezeSvg = false, svgFit = 'cove
 
   const ext = extname(filePath).toLowerCase();
   const mime = MIME_BY_EXT[ext] || 'application/octet-stream';
+  const etag = `W/"${st.size}-${Math.round(st.mtimeMs)}-${freezeSvg ? 1 : 0}-${svgFit}"`;
+  const cacheControl = immutableHint ? 'private, max-age=3600' : 'private, no-cache';
+  const rangeHeader = String(req.headers.range || '').trim();
+
+  if (!rangeHeader && req.headers['if-none-match'] === etag) {
+    res.writeHead(304, {
+      ETag: etag,
+      'Cache-Control': cacheControl,
+    });
+    res.end();
+    return;
+  }
 
   if (ext === '.svg') {
-    let text = readFileSync(filePath, 'utf8');
+    let text;
+    try {
+      text = readFileSync(filePath, 'utf8');
+    } catch {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
     if (svgFit !== 'cover') {
       text = adjustSvgFit(text, svgFit);
     }
@@ -153,30 +265,43 @@ function streamMediaFile(req, res, filePath, { freezeSvg = false, svgFit = 'cove
     res.writeHead(200, {
       'Content-Type': mime,
       'Content-Length': buf.length,
-      'Cache-Control': 'no-store',
+      ETag: etag,
+      'Cache-Control': cacheControl,
     });
     res.end(buf);
     return;
   }
 
   const fileSize = st.size;
-  const rangeHeader = String(req.headers.range || '').trim();
   if (rangeHeader) {
     const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader);
-    if (match) {
-      const start = match[1] ? Number(match[1]) : 0;
-      const end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
-      if (start <= end && start < fileSize) {
+    if (match && (match[1] || match[2])) {
+      let start = 0;
+      let end = fileSize - 1;
+      if (!match[1] && match[2]) {
+        const suffixLen = Number(match[2]);
+        if (Number.isFinite(suffixLen) && suffixLen > 0) {
+          start = Math.max(0, fileSize - suffixLen);
+        }
+      } else {
+        start = Number(match[1]);
+        end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
+      }
+      if (Number.isFinite(start) && Number.isFinite(end) && start <= end && start < fileSize) {
         res.writeHead(206, {
           'Content-Type': mime,
           'Content-Range': `bytes ${start}-${end}/${fileSize}`,
           'Accept-Ranges': 'bytes',
           'Content-Length': end - start + 1,
-          'Cache-Control': 'no-store',
+          ETag: etag,
+          'Cache-Control': cacheControl,
         });
-        createReadStream(filePath, { start, end }).pipe(res);
+        pipeFileSafely(res, filePath, { start, end });
         return;
       }
+      res.writeHead(416, { 'Content-Range': `bytes */${fileSize}` });
+      res.end();
+      return;
     }
   }
 
@@ -184,22 +309,24 @@ function streamMediaFile(req, res, filePath, { freezeSvg = false, svgFit = 'cove
     'Content-Type': mime,
     'Content-Length': fileSize,
     'Accept-Ranges': 'bytes',
-    'Cache-Control': 'no-store',
+    ETag: etag,
+    'Cache-Control': cacheControl,
   });
-  createReadStream(filePath).pipe(res);
+  pipeFileSafely(res, filePath);
 }
 
 export async function startBridgeServer({
   preferredPort = 0,
   token = '',
   onConfigChanged = null,
+  onYield = null,
   getStatus = null,
 } = {}) {
   const bridgeToken = /^[0-9a-f]{64}$/i.test(token) ? token : randomBytes(32).toString('hex');
 
   let boundPort = 0;
 
-  const server = http.createServer(async (req, res) => {
+  const handleRequest = async (req, res) => {
     const origin = String(req.headers.origin || '').trim();
     if (origin && !isAllowedOrigin(origin)) {
       sendJson(res, 403, { error: 'Forbidden origin' });
@@ -283,7 +410,16 @@ export async function startBridgeServer({
 
       const freezeSvg = effectiveMotion === 'static' && extname(targetPath).toLowerCase() === '.svg';
       const svgFit = url.searchParams.get('fit') || cfg.wallpaperFit || 'cover';
-      streamMediaFile(req, res, targetPath, { freezeSvg, svgFit });
+      const immutableHint = Boolean(url.searchParams.get('v') || url.searchParams.get('k'));
+      streamMediaFile(req, res, targetPath, { freezeSvg, svgFit, immutableHint });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/internal/yield') {
+      sendJson(res, 200, { ok: true });
+      if (typeof onYield === 'function') {
+        onYield();
+      }
       return;
     }
 
@@ -465,21 +601,19 @@ export async function startBridgeServer({
     if (method === 'POST' && pathname === '/api/upload') {
       try {
         const contentType = String(req.headers['content-type'] || '').toLowerCase();
-        let filename = '';
-        let fileBuffer = null;
+        let saved = null;
 
         if (contentType.includes('application/json')) {
           const buf = await readBodyBuffer(req, MAX_UPLOAD_BODY);
           const body = JSON.parse(buf.toString('utf8'));
-          filename = String(body.filename || 'wallpaper.png');
+          const filename = String(body.filename || 'wallpaper.png');
           const b64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
-          fileBuffer = Buffer.from(b64, 'base64');
+          saved = saveUserWallpaperFile(filename, Buffer.from(b64, 'base64'));
         } else {
-          filename = decodeURIComponent(String(req.headers['x-filename'] || 'wallpaper.png'));
-          fileBuffer = await readBodyBuffer(req, MAX_UPLOAD_BODY);
+          const filename = decodeURIComponent(String(req.headers['x-filename'] || 'wallpaper.png'));
+          saved = await streamRequestToUserWallpaper(req, filename, MAX_UPLOAD_BODY);
         }
 
-        const saved = saveUserWallpaperFile(filename, fileBuffer);
         const autoDynamic = saved.kind === 'video' || saved.kind === 'animated-image';
         const savedCfg = saveConfig({
           wallpaperMode: 'custom',
@@ -512,12 +646,22 @@ export async function startBridgeServer({
     }
 
     sendJson(res, 404, { error: 'Not found' });
+  };
+
+  const server = http.createServer((req, res) => {
+    void handleRequest(req, res).catch((err) => {
+      if (!res.headersSent) {
+        sendJson(res, err?.statusCode || 500, { ok: false, error: err?.message || 'Internal error' });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    });
   });
 
   const listen = (port) =>
     new Promise((resolve, reject) => {
       const onErr = (err) => {
-        server.removeListener('listening', onListen);
+        server.removeListener('listening', onListening);
         reject(err);
       };
       const onListening = () => {

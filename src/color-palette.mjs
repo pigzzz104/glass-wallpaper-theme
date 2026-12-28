@@ -353,6 +353,8 @@ export function extractPaletteFromSvgFile(svgPath) {
   if (!svgPath || !existsSync(svgPath) || extname(svgPath).toLowerCase() !== '.svg') return null;
   try {
     const raw = readFileSync(svgPath, 'utf8');
+    // 内嵌位图的复合 SVG 无法通过源码色值准确判断主色与明暗，交由渲染后像素或预设色板处理
+    if (/<image\b/i.test(raw)) return null;
     const matches = raw.match(/#[0-9a-fA-F]{6}\b/g) || [];
     if (!matches.length) return null;
     const freq = new Map();

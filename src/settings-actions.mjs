@@ -22,6 +22,8 @@ export function buildPublicPresets() {
     group: p.group,
     supportsDynamic: p.supportsDynamic,
     supportsLightVariant: Boolean(p.supportsLightVariant),
+    defaultTone: p.defaultPalette?.tone || '',
+    lightTone: p.lightPalette?.tone || p.defaultPalette?.tone || '',
   }));
 }
 
@@ -49,8 +51,11 @@ const FULL_BLEED_COMPOSITION = {
 };
 
 export function applyConfigPatch(rawBody) {
+  const prevCfg = loadConfig();
   const body = rawBody && typeof rawBody === 'object' ? { ...rawBody } : {};
   const targetMode = body.targetMode === 'light' ? 'light' : 'dark';
+  const clientWillExtract = Boolean(body.clientWillExtract);
+  delete body.clientWillExtract;
   const hasExplicitComposition =
     Object.prototype.hasOwnProperty.call(body, 'wallpaperFit') ||
     Object.prototype.hasOwnProperty.call(body, 'wallpaperScale') ||
@@ -85,23 +90,30 @@ export function applyConfigPatch(rawBody) {
   }
 
   const savedCfg = saveConfig(body, { targetMode });
+  const slotChanged = (m) => {
+    const a = prevCfg.modes[m];
+    const b = savedCfg.modes[m];
+    return (
+      a.wallpaperMode !== b.wallpaperMode ||
+      a.presetId !== b.presetId ||
+      a.customWallpaperPath !== b.customWallpaperPath
+    );
+  };
+  const wallpaperChanged =
+    prevCfg.shareWallpaperAcrossModes !== savedCfg.shareWallpaperAcrossModes ||
+    slotChanged('dark') ||
+    slotChanged('light');
   const touchedThemeOrWallpaper =
-    Object.prototype.hasOwnProperty.call(body, 'wallpaperMode') ||
-    Object.prototype.hasOwnProperty.call(body, 'presetId') ||
-    Object.prototype.hasOwnProperty.call(body, 'customWallpaperPath') ||
+    wallpaperChanged ||
     Object.prototype.hasOwnProperty.call(body, 'accentOverride') ||
-    Object.prototype.hasOwnProperty.call(body, 'autoThemeColor') ||
-    Object.prototype.hasOwnProperty.call(body, 'shareWallpaperAcrossModes');
-  const touchedWallpaper =
-    Object.prototype.hasOwnProperty.call(body, 'wallpaperMode') ||
-    Object.prototype.hasOwnProperty.call(body, 'presetId') ||
-    Object.prototype.hasOwnProperty.call(body, 'customWallpaperPath') ||
-    Object.prototype.hasOwnProperty.call(body, 'shareWallpaperAcrossModes');
+    Object.prototype.hasOwnProperty.call(body, 'autoThemeColor');
 
   const { config: next, themes } = touchedThemeOrWallpaper
     ? syncAdaptiveThemesFromConfig(savedCfg, {
-        tryExtractSvg: touchedWallpaper,
+        tryExtractSvg: wallpaperChanged,
         targetMode: savedCfg.shareWallpaperAcrossModes ? '' : targetMode,
+        clientWillExtract,
+        clearUnverifiedTone: wallpaperChanged,
       })
     : { config: savedCfg, themes: getThemesForConfig(savedCfg) };
 
@@ -146,6 +158,7 @@ export function applySavedWallpaperAsset(saved, { targetMode = 'dark' } = {}) {
   const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, {
     tryExtractSvg: true,
     targetMode: savedCfg.shareWallpaperAcrossModes ? '' : mode,
+    clearUnverifiedTone: true,
   });
   const assets = resolveActiveWallpaperAssets(next);
   return {
@@ -194,6 +207,7 @@ export function applyPickedWallpaperPath(picked, { targetMode = 'dark' } = {}) {
   const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, {
     tryExtractSvg: true,
     targetMode: savedCfg.shareWallpaperAcrossModes ? '' : mode,
+    clearUnverifiedTone: true,
   });
   const assets = resolveActiveWallpaperAssets(next);
   return {

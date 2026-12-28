@@ -68,6 +68,16 @@ export const SLOT_KEYS = Object.freeze([
   'wallpaperOffsetY',
   'accentOverride',
   'extractedPalette',
+  'extendSidebar',
+  'sidebarOpacity',
+  'sidebarBlur',
+  'assistantBubbleEnabled',
+  'syncUserBubble',
+  'bubbleOpacity',
+  'bubbleBlur',
+  'bubbleRadius',
+  'specularIntensity',
+  'glassSaturation',
 ]);
 
 export const DEFAULT_DARK_SLOT = Object.freeze({
@@ -91,6 +101,16 @@ export const DEFAULT_DARK_SLOT = Object.freeze({
     sourceKey: '',
     tone: 'dark',
   },
+  extendSidebar: true,
+  sidebarOpacity: 0.22,
+  sidebarBlur: 6,
+  assistantBubbleEnabled: true,
+  syncUserBubble: true,
+  bubbleOpacity: 0.56,
+  bubbleBlur: 8,
+  bubbleRadius: 20,
+  specularIntensity: 0.75,
+  glassSaturation: 0.45,
 });
 
 export const DEFAULT_LIGHT_SLOT = Object.freeze({
@@ -114,6 +134,16 @@ export const DEFAULT_LIGHT_SLOT = Object.freeze({
     sourceKey: '',
     tone: 'light',
   },
+  extendSidebar: true,
+  sidebarOpacity: 0.3,
+  sidebarBlur: 8,
+  assistantBubbleEnabled: true,
+  syncUserBubble: true,
+  bubbleOpacity: 0.62,
+  bubbleBlur: 10,
+  bubbleRadius: 20,
+  specularIntensity: 0.75,
+  glassSaturation: 0.45,
 });
 
 export const DEFAULT_CONFIG = Object.freeze({
@@ -124,16 +154,6 @@ export const DEFAULT_CONFIG = Object.freeze({
     dark: DEFAULT_DARK_SLOT,
     light: DEFAULT_LIGHT_SLOT,
   },
-  extendSidebar: true,
-  sidebarOpacity: 0.22,
-  sidebarBlur: 6,
-  assistantBubbleEnabled: true,
-  syncUserBubble: true,
-  bubbleOpacity: 0.56,
-  bubbleBlur: 8,
-  bubbleRadius: 20,
-  specularIntensity: 0.75,
-  glassSaturation: 0.45,
   autoThemeColor: true,
   showTopbarButton: true,
   updatedAt: 0,
@@ -210,7 +230,41 @@ export function normalizeSlotConfig(raw, mode = 'dark') {
     wallpaperOffsetY: Math.round(clampNumber(src.wallpaperOffsetY, -50, 50, fallback.wallpaperOffsetY)),
     accentOverride,
     extractedPalette: normalizePalette(src.extractedPalette, fallback.extractedPalette),
+    extendSidebar: src.extendSidebar !== undefined ? src.extendSidebar !== false : fallback.extendSidebar,
+    sidebarOpacity: roundTo(clampNumber(src.sidebarOpacity, 0, 1, fallback.sidebarOpacity), 2),
+    sidebarBlur: Math.round(clampNumber(src.sidebarBlur, 0, 36, fallback.sidebarBlur)),
+    assistantBubbleEnabled:
+      src.assistantBubbleEnabled !== undefined ? src.assistantBubbleEnabled !== false : fallback.assistantBubbleEnabled,
+    syncUserBubble: src.syncUserBubble !== undefined ? src.syncUserBubble !== false : fallback.syncUserBubble,
+    bubbleOpacity: roundTo(clampNumber(src.bubbleOpacity, 0, 1, fallback.bubbleOpacity), 2),
+    bubbleBlur: Math.round(clampNumber(src.bubbleBlur, 0, 36, fallback.bubbleBlur)),
+    bubbleRadius: Math.round(clampNumber(src.bubbleRadius, 0, 32, fallback.bubbleRadius)),
+    specularIntensity: roundTo(clampNumber(src.specularIntensity, 0, 1, fallback.specularIntensity), 2),
+    glassSaturation: roundTo(clampNumber(src.glassSaturation, 0, 1, fallback.glassSaturation), 2),
   };
+}
+
+const STYLE_MIGRATION_KEYS = [
+  'extendSidebar',
+  'sidebarOpacity',
+  'sidebarBlur',
+  'assistantBubbleEnabled',
+  'syncUserBubble',
+  'bubbleOpacity',
+  'bubbleBlur',
+  'bubbleRadius',
+  'specularIntensity',
+  'glassSaturation',
+];
+
+function inheritLegacyStyleFields(rawSlot, rootSrc) {
+  const out = rawSlot && typeof rawSlot === 'object' ? { ...rawSlot } : {};
+  for (const key of STYLE_MIGRATION_KEYS) {
+    if (out[key] === undefined && rootSrc && rootSrc[key] !== undefined) {
+      out[key] = rootSrc[key];
+    }
+  }
+  return out;
 }
 
 export function getSlotConfig(config, mode = 'dark') {
@@ -226,15 +280,17 @@ export function normalizeConfig(raw) {
   let lightSlot;
 
   if (hasModes) {
-    darkSlot = normalizeSlotConfig(src.modes.dark, 'dark');
-    lightSlot = normalizeSlotConfig(src.modes.light, 'light');
+    darkSlot = normalizeSlotConfig(inheritLegacyStyleFields(src.modes.dark, src), 'dark');
+    lightSlot = normalizeSlotConfig(inheritLegacyStyleFields(src.modes.light, src), 'light');
   } else {
     const legacySlot = normalizeSlotConfig(src, 'dark');
+    const inheritedStyle = inheritLegacyStyleFields({}, src);
     if (legacySlot.wallpaperMode === 'follow-native' || legacySlot.wallpaperMode === 'none') {
       darkSlot = legacySlot;
       lightSlot = normalizeSlotConfig(
         {
           ...DEFAULT_LIGHT_SLOT,
+          ...inheritedStyle,
           wallpaperMode: legacySlot.wallpaperMode,
           presetId: legacySlot.presetId,
           motionMode: legacySlot.motionMode,
@@ -248,6 +304,7 @@ export function normalizeConfig(raw) {
       darkSlot = normalizeSlotConfig(
         {
           ...DEFAULT_DARK_SLOT,
+          ...inheritedStyle,
           wallpaperMode: 'preset',
           presetId: 'aurora-nebula',
         },
@@ -258,6 +315,7 @@ export function normalizeConfig(raw) {
       lightSlot = normalizeSlotConfig(
         {
           ...DEFAULT_LIGHT_SLOT,
+          ...inheritedStyle,
           wallpaperMode: 'preset',
           presetId: legacySlot.wallpaperMode === 'preset' ? legacySlot.presetId : 'aurora-nebula',
         },
@@ -274,16 +332,6 @@ export function normalizeConfig(raw) {
       dark: darkSlot,
       light: lightSlot,
     },
-    extendSidebar: src.extendSidebar !== false,
-    sidebarOpacity: roundTo(clampNumber(src.sidebarOpacity, 0, 1, DEFAULT_CONFIG.sidebarOpacity), 2),
-    sidebarBlur: Math.round(clampNumber(src.sidebarBlur, 0, 36, DEFAULT_CONFIG.sidebarBlur)),
-    assistantBubbleEnabled: src.assistantBubbleEnabled !== false,
-    syncUserBubble: src.syncUserBubble !== false,
-    bubbleOpacity: roundTo(clampNumber(src.bubbleOpacity, 0, 1, DEFAULT_CONFIG.bubbleOpacity), 2),
-    bubbleBlur: Math.round(clampNumber(src.bubbleBlur, 0, 36, DEFAULT_CONFIG.bubbleBlur)),
-    bubbleRadius: Math.round(clampNumber(src.bubbleRadius, 0, 32, DEFAULT_CONFIG.bubbleRadius)),
-    specularIntensity: roundTo(clampNumber(src.specularIntensity, 0, 1, DEFAULT_CONFIG.specularIntensity), 2),
-    glassSaturation: roundTo(clampNumber(src.glassSaturation, 0, 1, DEFAULT_CONFIG.glassSaturation), 2),
     autoThemeColor: src.autoThemeColor !== false,
     showTopbarButton: src.showTopbarButton !== false,
     updatedAt: Number(src.updatedAt || 0) || Date.now(),
@@ -467,6 +515,20 @@ export function listPresets() {
       staticPath: join(BUILTIN_WALLPAPERS_DIR, 'aurora-nebula-static.svg'),
       lightDynamicPath: join(BUILTIN_WALLPAPERS_DIR, 'aurora-nebula-light-dynamic.svg'),
       lightStaticPath: join(BUILTIN_WALLPAPERS_DIR, 'aurora-nebula-light-static.svg'),
+      defaultPalette: {
+        primary: '#EC4899',
+        secondary: '#38BDF8',
+        base: '#1E2035',
+        swatches: ['#EC4899', '#818CF8', '#38BDF8', '#F59E0B', '#A855F7'],
+        tone: 'dark',
+      },
+      lightPalette: {
+        primary: '#6366F1',
+        secondary: '#0EA5E9',
+        base: '#EEF2FA',
+        swatches: ['#6366F1', '#EC4899', '#0EA5E9', '#8B5CF6', '#F59E0B'],
+        tone: 'light',
+      },
     },
     {
       id: 'cyber-grid',
@@ -478,17 +540,78 @@ export function listPresets() {
       staticPath: join(BUILTIN_WALLPAPERS_DIR, 'cyber-grid-static.svg'),
       lightDynamicPath: join(BUILTIN_WALLPAPERS_DIR, 'cyber-grid-light-dynamic.svg'),
       lightStaticPath: join(BUILTIN_WALLPAPERS_DIR, 'cyber-grid-light-static.svg'),
+      defaultPalette: {
+        primary: '#38BDF8',
+        secondary: '#A855F7',
+        base: '#141A2E',
+        swatches: ['#38BDF8', '#A855F7', '#22D3EE', '#818CF8', '#F472B6'],
+        tone: 'dark',
+      },
+      lightPalette: {
+        primary: '#2563EB',
+        secondary: '#7C3AED',
+        base: '#EFF4FC',
+        swatches: ['#2563EB', '#0EA5E9', '#7C3AED', '#06B6D4', '#6366F1'],
+        tone: 'light',
+      },
     },
   ];
 
   const geminiAssetsDir = join(resolveGeminiBaseDir(), 'config', 'plugins', 'gemini-chan-theme', 'assets');
-  if (existsSync(geminiAssetsDir)) {
-    const elements = [
-      { id: 'gemini-neon', label: 'Gemini Neon', key: 'neon' },
-      { id: 'gemini-carbon', label: 'Gemini Carbon', key: 'carbon' },
-      { id: 'gemini-helium', label: 'Gemini Helium', key: 'helium' },
-    ];
-    for (const item of elements) {
+  const elements = [
+    {
+      id: 'gemini-neon',
+      label: 'Gemini Neon',
+      key: 'neon',
+      defaultPalette: {
+        primary: '#645CAC',
+        secondary: '#7C539D',
+        base: '#15192C',
+        swatches: ['#645CAC', '#7C539D', '#BE6B6C', '#BD849E', '#6E4469'],
+        tone: 'dark',
+      },
+    },
+    {
+      id: 'gemini-carbon',
+      label: 'Gemini Carbon',
+      key: 'carbon',
+      defaultPalette: {
+        primary: '#7B82BD',
+        secondary: '#D5BAB3',
+        base: '#1F2128',
+        swatches: ['#7B82BD', '#D5BAB3', '#8D7DB1'],
+        tone: 'dark',
+      },
+    },
+    {
+      id: 'gemini-helium',
+      label: 'Gemini Helium',
+      key: 'helium',
+      defaultPalette: {
+        primary: '#9AAAF9',
+        secondary: '#C4BAE2',
+        base: '#E4CDFA',
+        swatches: ['#9AAAF9', '#C4BAE2', '#DEC9D3'],
+        tone: 'light',
+      },
+    },
+  ];
+  for (const item of elements) {
+    const wideSvg = join(BUILTIN_WALLPAPERS_DIR, `gemini-${item.key}.svg`);
+    if (existsSync(wideSvg)) {
+      presets.push({
+        id: item.id,
+        label: item.label,
+        group: 'gemini-chan',
+        supportsDynamic: true,
+        supportsLightVariant: false,
+        dynamicPath: wideSvg,
+        staticPath: wideSvg,
+        defaultPalette: item.defaultPalette,
+      });
+      continue;
+    }
+    if (existsSync(geminiAssetsDir)) {
       const dyn = join(geminiAssetsDir, `home-${item.key}.svg`);
       const sta = join(geminiAssetsDir, `home-${item.key}-static.svg`);
       if (existsSync(dyn) || existsSync(sta)) {
@@ -496,9 +619,11 @@ export function listPresets() {
           id: item.id,
           label: item.label,
           group: 'gemini-chan',
-          supportsDynamic: existsSync(dyn),
+          supportsDynamic: existsSync(dyn) || svgFileHasAnimation(sta),
+          supportsLightVariant: false,
           dynamicPath: existsSync(dyn) ? dyn : sta,
           staticPath: existsSync(sta) ? sta : dyn,
+          defaultPalette: item.defaultPalette,
         });
       }
     }
@@ -587,7 +712,6 @@ export function svgFileHasAnimation(filePath) {
   try {
     const raw = readFileSync(filePath, 'utf8');
     const strippedMedia = raw.replace(/@media\s*\([^)]*prefers-reduced-motion[^)]*\)\s*\{[\s\S]*?\}\s*\}/gi, '');
-    if (/animation\s*:\s*none\s*!important/i.test(strippedMedia)) return false;
     return /@keyframes\b|<(?:animate|animateTransform|animateMotion|animateColor|set)\b/i.test(strippedMedia);
   } catch {
     return false;
@@ -682,17 +806,71 @@ export function getThemesForConfig(config) {
   });
 }
 
-export function syncAdaptiveThemesFromConfig(config, { tryExtractSvg = false, targetMode = '' } = {}) {
+export function syncAdaptiveThemesFromConfig(
+  config,
+  { tryExtractSvg = false, targetMode = '', clientWillExtract = false, clearUnverifiedTone = false } = {}
+) {
   let cfg = normalizeConfig(config);
   if (tryExtractSvg) {
+    const presets = listPresets();
     const targetModes =
       targetMode === 'light' || targetMode === 'dark' ? [targetMode] : ['dark', 'light'];
     const modePatch = {};
     let changed = false;
     for (const m of targetModes) {
       const slot = cfg.modes[m];
-      if (!slot || slot.wallpaperMode === 'follow-native' || slot.wallpaperMode === 'none') continue;
+      if (!slot || slot.wallpaperMode === 'none') continue;
+      if (slot.wallpaperMode === 'follow-native') {
+        if (clearUnverifiedTone && slot.extractedPalette?.tone) {
+          modePatch[m] = {
+            ...slot,
+            extractedPalette: {
+              ...slot.extractedPalette,
+              sourceKey: '',
+              tone: '',
+            },
+          };
+          changed = true;
+        }
+        continue;
+      }
+
       const asset = resolveActiveWallpaperAsset(cfg, m);
+      if (slot.wallpaperMode === 'preset') {
+        const preset = presets.find((p) => p.id === asset.presetId);
+        const presetPal =
+          m === 'light' && preset?.lightPalette ? preset.lightPalette : preset?.defaultPalette || null;
+        const expectedPixelKey = `img:${m}|preset|${asset.presetId}|`;
+        const expectedPresetKey = `preset:${m}:${asset.presetId}`;
+        if (
+          slot.extractedPalette?.sourceKey === expectedPixelKey ||
+          slot.extractedPalette?.sourceKey === expectedPresetKey
+        ) {
+          continue;
+        }
+        if (presetPal) {
+          modePatch[m] = {
+            ...slot,
+            extractedPalette: {
+              ...presetPal,
+              sourceKey: expectedPresetKey,
+            },
+          };
+          changed = true;
+          continue;
+        }
+        if (clientWillExtract) {
+          if (clearUnverifiedTone && slot.extractedPalette?.tone) {
+            modePatch[m] = {
+              ...slot,
+              extractedPalette: { ...slot.extractedPalette, sourceKey: '', tone: '' },
+            };
+            changed = true;
+          }
+          continue;
+        }
+      }
+
       if (asset.path && asset.kind === 'svg') {
         const svgPal = extractPaletteFromSvgFile(asset.path);
         if (svgPal) {
@@ -704,7 +882,20 @@ export function syncAdaptiveThemesFromConfig(config, { tryExtractSvg = false, ta
             },
           };
           changed = true;
+          continue;
         }
+      }
+
+      if (clearUnverifiedTone && (slot.extractedPalette?.tone || slot.extractedPalette?.sourceKey)) {
+        modePatch[m] = {
+          ...slot,
+          extractedPalette: {
+            ...slot.extractedPalette,
+            sourceKey: '',
+            tone: '',
+          },
+        };
+        changed = true;
       }
     }
     if (changed) {
@@ -737,4 +928,11 @@ export function freezeSvgAnimations(svgText) {
     out = out.replace(/<\/svg>/i, `${pauseRule}</svg>`);
   }
   return out;
+}
+
+export function unfreezeSvgAnimations(svgText) {
+  if (typeof svgText !== 'string' || !svgText) return svgText;
+  return svgText
+    .replace(/<style\s+data-gwt-freeze="1"[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/\*\s*,\s*\*::before\s*,\s*\*::after\s*\{\s*animation\s*:\s*none\s*!important\s*;(?:\s*transition\s*:\s*none\s*!important\s*;)?\s*\}/gi, '');
 }

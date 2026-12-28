@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.2.0';
+export const BUNDLE_VERSION = '2.2.4';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -63,9 +63,8 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell >
   width: 384px;
   pointer-events: none;
   visibility: hidden;
-  opacity: 0;
-  will-change: transform, opacity;
-  contain: strict;
+  will-change: transform;
+  contain: layout style;
   --gwt-sb-base: color-mix(in oklab, var(--sidebar, #181a23) var(--gwt-sidebar-tint-pct, 22%), transparent);
 }
 
@@ -93,8 +92,8 @@ html:not([data-agy-gwt-sidebar="1"]) #agy-gwt-wallpaper-root .agy-gwt-sb-backdro
 }
 
 #agy-gwt-wallpaper-root .agy-gwt-sb-left .agy-gwt-sb-blur {
-  backdrop-filter: var(--gwt-sidebar-backdrop, none);
-  -webkit-backdrop-filter: var(--gwt-sidebar-backdrop, none);
+  backdrop-filter: var(--gwt-lg-sidebar-backdrop, var(--gwt-sidebar-backdrop, none));
+  -webkit-backdrop-filter: var(--gwt-lg-sidebar-backdrop, var(--gwt-sidebar-backdrop, none));
   -webkit-mask-image: linear-gradient(
     to right,
     #000 0px,
@@ -134,8 +133,8 @@ html:not([data-agy-gwt-sidebar="1"]) #agy-gwt-wallpaper-root .agy-gwt-sb-backdro
 }
 
 #agy-gwt-wallpaper-root .agy-gwt-sb-right .agy-gwt-sb-blur {
-  backdrop-filter: var(--gwt-sidebar-backdrop, none);
-  -webkit-backdrop-filter: var(--gwt-sidebar-backdrop, none);
+  backdrop-filter: var(--gwt-lg-sidebar-backdrop, var(--gwt-sidebar-backdrop, none));
+  -webkit-backdrop-filter: var(--gwt-lg-sidebar-backdrop, var(--gwt-sidebar-backdrop, none));
   -webkit-mask-image: linear-gradient(
     to left,
     #000 0px,
@@ -1421,6 +1420,7 @@ export function buildInjectionExpression(initialPayload) {
       lastNativeSrc: '',
       cachedNativeByMode: { dark: '', light: '' },
       lastMediaKey: '',
+      inFlightMediaKey: '',
       lastExtractedKeyByMode: {
         dark: PAYLOAD.config?.modes?.dark?.extractedPalette?.sourceKey || PAYLOAD.config?.extractedPalette?.sourceKey || '',
         light: PAYLOAD.config?.modes?.light?.extractedPalette?.sourceKey || '',
@@ -1444,6 +1444,16 @@ export function buildInjectionExpression(initialPayload) {
       'wallpaperOffsetY',
       'accentOverride',
       'extractedPalette',
+      'extendSidebar',
+      'sidebarOpacity',
+      'sidebarBlur',
+      'assistantBubbleEnabled',
+      'syncUserBubble',
+      'bubbleOpacity',
+      'bubbleBlur',
+      'bubbleRadius',
+      'specularIntensity',
+      'glassSaturation',
     ]);
 
     let observer = null;
@@ -1496,7 +1506,7 @@ export function buildInjectionExpression(initialPayload) {
       cfg.shareWallpaperAcrossModes = nextShared;
 
       for (const [k, v] of Object.entries(patch)) {
-        if (k === 'targetMode' || k === 'modes') continue;
+        if (k === 'targetMode' || k === 'modes' || k === 'clientWillExtract') continue;
         if (SLOT_KEY_SET.has(k)) {
           if (nextShared) {
             modes.dark[k] = v;
@@ -1602,7 +1612,12 @@ export function buildInjectionExpression(initialPayload) {
 
     function transformDataSvgUri(dataUri, { freeze = false, fit = 'cover' } = {}) {
       if (typeof dataUri !== 'string' || !dataUri.startsWith('data:image/svg+xml')) return dataUri;
-      if (!freeze && fit === 'cover') return dataUri;
+      const mayHaveFreezeRule =
+        !freeze &&
+        (/animation(?::|%3A)(?:\s|%20)*none(?:\s|%20)*!important/i.test(dataUri) ||
+          /data-gwt-freeze/i.test(dataUri) ||
+          /;base64/i.test(dataUri.slice(0, 64)));
+      if (!freeze && fit === 'cover' && !mayHaveFreezeRule) return dataUri;
       try {
         const commaIdx = dataUri.indexOf(',');
         if (commaIdx < 0) return dataUri;
@@ -1610,10 +1625,13 @@ export function buildInjectionExpression(initialPayload) {
         const body = dataUri.slice(commaIdx + 1);
         const isBase64 = /;base64/i.test(header);
         let svg = isBase64 ? atob(body) : decodeURIComponent(body);
+        let modified = false;
         if (fit === 'contain') {
           svg = svg.replace(/preserveAspectRatio="([^"]*\\s)?slice"/gi, 'preserveAspectRatio="xMidYMid meet"');
+          modified = true;
         } else if (fit === 'fill') {
           svg = svg.replace(/preserveAspectRatio="[^"]*"/gi, 'preserveAspectRatio="none"');
+          modified = true;
         }
         if (freeze) {
           svg = svg.replace(/<(animate|animateTransform|animateMotion|animateColor|set)\\b[^>]*>[\\s\\S]*?<\\/\\1>/gi, '');
@@ -1622,7 +1640,17 @@ export function buildInjectionExpression(initialPayload) {
           if (/<\\/svg>/i.test(svg)) {
             svg = svg.replace(/<\\/svg>/i, pauseRule + '</svg>');
           }
+          modified = true;
+        } else {
+          const unfrozen = svg
+            .replace(/<style\\s+data-gwt-freeze="1"[^>]*>[\\s\\S]*?<\\/style>/gi, '')
+            .replace(/\\*\\s*,\\s*\\*::before\\s*,\\s*\\*::after\\s*\\{\\s*animation\\s*:\\s*none\\s*!important\\s*;(?:\\s*transition\\s*:\\s*none\\s*!important\\s*;)?\\s*\\}/gi, '');
+          if (unfrozen !== svg) {
+            svg = unfrozen;
+            modified = true;
+          }
         }
+        if (!modified) return dataUri;
         return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
       } catch {
         return dataUri;
@@ -1716,13 +1744,13 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     function applyLiquidGlassTokens() {
-      const cfg = state.config || {};
+      const slot = getHostSlot();
       const html = document.documentElement;
       const isLight = isLightEffective();
-      const sp = Math.max(0, Math.min(1, Number(cfg.specularIntensity ?? 0.75)));
-      const satNorm = Math.max(0, Math.min(1, Number(cfg.glassSaturation ?? 0.45)));
-      const sbBlur = Number(cfg.sidebarBlur ?? 6);
-      const bbBlur = Number(cfg.bubbleBlur ?? 8);
+      const sp = Math.max(0, Math.min(1, Number(slot.specularIntensity ?? 0.75)));
+      const satNorm = Math.max(0, Math.min(1, Number(slot.glassSaturation ?? 0.45)));
+      const sbBlur = Number(slot.sidebarBlur ?? 6);
+      const bbBlur = Number(slot.bubbleBlur ?? 8);
       const satVal = (1 + satNorm * 0.55).toFixed(2);
       const satOnly = satNorm > 0 ? ' saturate(' + satVal + ')' : '';
       const boost = satNorm > 0 ? ' saturate(' + satVal + ')' : '';
@@ -1872,21 +1900,21 @@ export function buildInjectionExpression(initialPayload) {
 
       html.setAttribute('data-agy-gwt-active', '1');
       syncHostColorMode();
-      if (cfg.extendSidebar) html.setAttribute('data-agy-gwt-sidebar', '1');
+      const slot = getHostSlot();
+      if (slot.extendSidebar !== false) html.setAttribute('data-agy-gwt-sidebar', '1');
       else html.removeAttribute('data-agy-gwt-sidebar');
 
-      if (cfg.assistantBubbleEnabled) html.setAttribute('data-agy-gwt-assistant-bubble', '1');
+      if (slot.assistantBubbleEnabled !== false) html.setAttribute('data-agy-gwt-assistant-bubble', '1');
       else html.removeAttribute('data-agy-gwt-assistant-bubble');
 
-      if (cfg.syncUserBubble) html.setAttribute('data-agy-gwt-sync-user-bubble', '1');
+      if (slot.syncUserBubble !== false) html.setAttribute('data-agy-gwt-sync-user-bubble', '1');
       else html.removeAttribute('data-agy-gwt-sync-user-bubble');
 
-      const slot = getHostSlot();
       const blurPx = Number(slot.wallpaperBlur || 0);
       const userScale = Number(slot.wallpaperScale ?? 1);
       const effectiveScale = Math.round(userScale * (blurPx > 0 ? 1.05 : 1) * 1000) / 1000;
-      const sbBlur = Number(cfg.sidebarBlur ?? 6);
-      const bbBlur = Number(cfg.bubbleBlur ?? 8);
+      const sbBlur = Number(slot.sidebarBlur ?? 6);
+      const bbBlur = Number(slot.bubbleBlur ?? 8);
       html.style.setProperty('--gwt-wp-opacity', String(slot.wallpaperOpacity ?? 0.85));
       html.style.setProperty('--gwt-wp-blur', blurPx + 'px');
       html.style.setProperty('--gwt-wp-filter', blurPx > 0 ? 'blur(' + blurPx + 'px)' : 'none');
@@ -1895,13 +1923,13 @@ export function buildInjectionExpression(initialPayload) {
       html.style.setProperty('--gwt-wp-ty', Number(slot.wallpaperOffsetY || 0) + '%');
       html.style.setProperty('--gwt-wp-dim-pct', Math.round((slot.wallpaperDim ?? 0.14) * 100) + '%');
       html.style.setProperty('--gwt-wp-fit', slot.wallpaperFit || 'cover');
-      html.style.setProperty('--gwt-sidebar-tint-pct', Math.round((cfg.sidebarOpacity ?? 0.22) * 100) + '%');
+      html.style.setProperty('--gwt-sidebar-tint-pct', Math.round((slot.sidebarOpacity ?? 0.22) * 100) + '%');
       html.style.setProperty('--gwt-sidebar-blur', sbBlur + 'px');
       html.style.setProperty('--gwt-sidebar-backdrop', sbBlur > 0 ? 'blur(' + sbBlur + 'px)' : 'none');
-      html.style.setProperty('--gwt-bubble-opacity-pct', Math.round((cfg.bubbleOpacity ?? 0.56) * 100) + '%');
+      html.style.setProperty('--gwt-bubble-opacity-pct', Math.round((slot.bubbleOpacity ?? 0.56) * 100) + '%');
       html.style.setProperty('--gwt-bubble-blur', bbBlur + 'px');
       html.style.setProperty('--gwt-bubble-backdrop', bbBlur > 0 ? 'blur(' + bbBlur + 'px)' : 'none');
-      html.style.setProperty('--gwt-bubble-radius', Number(cfg.bubbleRadius ?? 20) + 'px');
+      html.style.setProperty('--gwt-bubble-radius', Number(slot.bubbleRadius ?? 20) + 'px');
 
       applyLiquidGlassTokens();
       applyAdaptivePaletteCss();
@@ -2161,23 +2189,37 @@ export function buildInjectionExpression(initialPayload) {
         const baseCand = byCount.find((it) => it.s >= 0.12 && it.l >= 0.08 && it.l <= 0.9) || byCount[0];
         const base = baseCand ? baseCand.hex : primary;
 
-        state.lastExtractedKeyByMode[targetMode] = sourceKey;
-        applyLocalPatch({ extractedPalette: { primary, secondary, base, swatches, sourceKey, tone } }, targetMode);
-        syncHostColorMode();
-        applyLiquidGlassTokens();
-        applyAdaptivePaletteCss();
+        const reqKey = sourceKey;
+        state.lastExtractedKeyByMode[targetMode] = reqKey;
+        const prevPal = targetSlot?.extractedPalette || {};
+        const prevSwatches = Array.isArray(prevPal.swatches) ? prevPal.swatches.join(',') : '';
+        const visualUnchanged =
+          prevPal.primary === primary &&
+          (prevPal.secondary || '') === secondary &&
+          prevPal.tone === tone &&
+          prevSwatches === swatches.join(',');
+        applyLocalPatch({ extractedPalette: { primary, secondary, base, swatches, sourceKey: reqKey, tone } }, targetMode);
+        if (!visualUnchanged) {
+          syncHostColorMode();
+          applyLiquidGlassTokens();
+          applyAdaptivePaletteCss();
+          if (state.panelOpen && !state.isDragging) renderPanel();
+        }
         void apiFetch('/api/palette', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode: targetMode, primary, secondary, base, swatches, sourceKey, tone }),
+          body: JSON.stringify({ mode: targetMode, primary, secondary, base, swatches, sourceKey: reqKey, tone }),
         })
           .then((res) => {
+            if (state.disposed || state.lastExtractedKeyByMode[targetMode] !== reqKey) return;
             if (res.config) state.config = res.config;
             if (res.themes) state.themes = res.themes;
-            syncHostColorMode();
-            applyLiquidGlassTokens();
-            applyAdaptivePaletteCss();
-            if (state.panelOpen && !state.isDragging) renderPanel();
+            if (!visualUnchanged) {
+              syncHostColorMode();
+              applyLiquidGlassTokens();
+              applyAdaptivePaletteCss();
+              if (state.panelOpen && !state.isDragging) renderPanel();
+            }
           })
           .catch(() => {});
       } catch {
@@ -2309,7 +2351,13 @@ export function buildInjectionExpression(initialPayload) {
         const effectiveImgMotion = isBuiltinSvgPreset ? 'static' : slot.motionMode;
         const fitMode = slot.wallpaperFit || 'cover';
         mediaKey = contentKey + '|' + slot.motionMode + '|' + fitMode;
-        src = apiUrl('/api/wallpaper', { mode: hostMode, motion: effectiveImgMotion, fit: fitMode, k: contentKey });
+        const wpQuery = { mode: hostMode, motion: effectiveImgMotion, fit: fitMode, v: state.version };
+        if (slot.wallpaperMode === 'preset') {
+          wpQuery.preset = slot.presetId;
+        } else {
+          wpQuery.k = contentKey;
+        }
+        src = apiUrl('/api/wallpaper', wpQuery);
       }
 
       html.setAttribute('data-agy-gwt-has-wallpaper', '1');
@@ -2399,34 +2447,67 @@ export function buildInjectionExpression(initialPayload) {
         return;
       }
 
-      if (state.lastMediaKey === mediaKey && wrap.firstElementChild) {
+      if (state.lastMediaKey === mediaKey && (state.inFlightMediaKey === mediaKey || wrap.firstElementChild)) {
+        if (state.pendingForceExtract && state.inFlightMediaKey !== mediaKey) {
+          const existingImg = wrap.querySelector('img');
+          if (
+            existingImg &&
+            existingImg.dataset.gwtMediaKey === mediaKey &&
+            existingImg.complete &&
+            existingImg.naturalWidth > 0
+          ) {
+            state.pendingForceExtract = false;
+            extractPaletteFromMediaElement(existingImg, 'img:' + contentKey, { force: true, mode: hostMode });
+          }
+        }
         return;
       }
 
-      wrap.innerHTML = '';
-      revokeRasterBlobUrl();
       const img = document.createElement('img');
       img.className = 'agy-gwt-media';
+      img.dataset.gwtMediaKey = mediaKey;
       img.alt = '';
       img.decoding = 'async';
       img.crossOrigin = 'anonymous';
       const extractKey = 'img:' + contentKey;
+      const expectedKey = mediaKey;
       const shouldRasterize =
         slot.motionMode === 'static' &&
         (mediaType === 'animated-image' || src.startsWith('data:image/svg+xml'));
-      img.addEventListener('load', () => {
-        if (img.dataset.gwtRasterized === '1') return;
+      const commitImageToWrap = () => {
+        if (state.inFlightMediaKey === expectedKey) {
+          state.inFlightMediaKey = '';
+        }
+        if (state.disposed || state.lastMediaKey !== expectedKey) return;
+        revokeRasterBlobUrl();
+        wrap.replaceChildren(img);
         const forceEx = state.pendingForceExtract;
         state.pendingForceExtract = false;
         extractPaletteFromMediaElement(img, extractKey, { force: forceEx, mode: hostMode });
         const curSlot = getHostSlot();
         if (shouldRasterize && !state.disposed && curSlot.motionMode === 'static') {
-          rasterizeStaticImageToBlobUrl(img, mediaKey);
+          rasterizeStaticImageToBlobUrl(img, expectedKey);
+        }
+      };
+      img.addEventListener('error', () => {
+        if (state.inFlightMediaKey === expectedKey) {
+          state.inFlightMediaKey = '';
         }
       });
+      img.addEventListener('load', () => {
+        if (img.dataset.gwtRasterized === '1') return;
+        if (typeof img.decode === 'function') {
+          img.decode().then(commitImageToWrap, commitImageToWrap);
+        } else {
+          commitImageToWrap();
+        }
+      });
+      state.lastMediaKey = expectedKey;
+      state.inFlightMediaKey = expectedKey;
+      if (!wrap.firstElementChild) {
+        wrap.appendChild(img);
+      }
       img.src = src;
-      wrap.appendChild(img);
-      state.lastMediaKey = mediaKey;
     }
 
     function ensureTriggerButton() {
@@ -2568,12 +2649,17 @@ export function buildInjectionExpression(initialPayload) {
 
     function commitPatch(patch, immediate = false, targetMode = '') {
       const mode = targetMode === 'light' || targetMode === 'dark' ? targetMode : getEditMode();
-      state.lastLocalCommitAt = Date.now();
+      const deferWallpaperUntilSaved =
+        Boolean(patch && typeof patch === 'object' && Object.prototype.hasOwnProperty.call(patch, 'customWallpaperPath'));
+      const commitSeq = Date.now();
+      state.lastLocalCommitAt = commitSeq;
       applyLocalPatch(patch, mode);
       if (state.config) state.config.updatedAt = state.lastLocalCommitAt;
       state.errorMsg = '';
       applyCssVars();
-      renderWallpaper();
+      if (!deferWallpaperUntilSaved) {
+        renderWallpaper();
+      }
       ensureTriggerButton();
 
       const body = { ...patch, targetMode: mode };
@@ -2584,6 +2670,7 @@ export function buildInjectionExpression(initialPayload) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
           });
+          if (state.disposed || state.lastLocalCommitAt > commitSeq) return;
           if (res.config) {
             state.config = res.config;
             state.lastLocalCommitAt = Math.max(state.lastLocalCommitAt, Number(res.config.updatedAt || 0));
@@ -2650,7 +2737,6 @@ export function buildInjectionExpression(initialPayload) {
         const body = nativeSrc.slice(idx + 1);
         const svg = /;base64/i.test(header) ? atob(body) : decodeURIComponent(body);
         const strippedMedia = svg.replace(/@media\\s*\\([^)]*prefers-reduced-motion[^)]*\\)\\s*\\{[\\s\\S]*?\\}\\s*\\}/gi, '');
-        if (/animation\\s*:\\s*none\\s*!important/i.test(strippedMedia)) return false;
         return /@keyframes\\b|<(?:animate|animateTransform|animateMotion|animateColor|set)\\b/i.test(strippedMedia);
       } catch {
         return false;
@@ -2661,6 +2747,10 @@ export function buildInjectionExpression(initialPayload) {
       const targetMode = mode === 'light' || mode === 'dark' ? mode : getEditMode();
       const slot = getSlotConfigLocal(targetMode);
       if (slot.wallpaperMode === 'none') return false;
+      if (slot.wallpaperMode === 'preset') {
+        const p = (state.presets || []).find((item) => item.id === slot.presetId);
+        if (p) return Boolean(p.supportsDynamic);
+      }
       if (slot.wallpaperMode === 'follow-native') {
         const nativeSrc =
           targetMode === getHostColorMode()
@@ -2734,7 +2824,21 @@ export function buildInjectionExpression(initialPayload) {
       }
       positionPanelHost(host);
       if (!panelShadow) return;
-      const prevScrollTop = panelShadow.querySelector('.panel')?.scrollTop || 0;
+      let styleNode = panelShadow.getElementById('gwt-panel-style');
+      if (!styleNode) {
+        styleNode = document.createElement('style');
+        styleNode.id = 'gwt-panel-style';
+        styleNode.textContent = PANEL_SHADOW_CSS;
+        panelShadow.appendChild(styleNode);
+      }
+      let panelRoot = panelShadow.getElementById('gwt-panel-root');
+      if (!panelRoot) {
+        panelRoot = document.createElement('div');
+        panelRoot.id = 'gwt-panel-root';
+        panelRoot.className = 'panel';
+        panelShadow.appendChild(panelRoot);
+      }
+      const prevScrollTop = panelRoot.scrollTop || 0;
 
       const cfg = state.config || {};
       const hostMode = getHostColorMode();
@@ -2788,13 +2892,8 @@ export function buildInjectionExpression(initialPayload) {
         })
         .join('');
 
-      panelShadow.innerHTML =
-        '<style>' +
-        PANEL_SHADOW_CSS +
-        '</style>' +
-        '<div class="' +
-        lightClass +
-        '">' +
+      panelRoot.className = lightClass;
+      panelRoot.innerHTML =
         '<div class="header">' +
         '<div class="title">Glass Wallpaper Theme</div>' +
         '<div class="header-actions">' +
@@ -2813,12 +2912,12 @@ export function buildInjectionExpression(initialPayload) {
             '</div>'
           : '') +
         '<div class="section">' +
-        '<div class="section-title">壁纸来源</div>' +
-        '<div class="row" style="margin-bottom:8px"><span>深浅外观共用同一张壁纸</span><label class="switch"><input type="checkbox" id="gwt-share-wp"' +
+        '<div class="section-title">外观槽位</div>' +
+        '<div class="row" style="margin-bottom:8px"><span>深浅外观共用一套参数</span><label class="switch"><input type="checkbox" id="gwt-share-wp"' +
         (cfg.shareWallpaperAcrossModes ? ' checked' : '') +
         '><span></span></label></div>' +
         (!cfg.shareWallpaperAcrossModes
-          ? '<div class="seg">' +
+          ? '<div class="seg" style="margin-bottom:0">' +
             '<button data-edit-slot="light"' +
             (editMode === 'light' ? ' class="active"' : '') +
             '>' +
@@ -2831,6 +2930,9 @@ export function buildInjectionExpression(initialPayload) {
             '深色外观</button>' +
             '</div>'
           : '') +
+        '</div>' +
+        '<div class="section">' +
+        '<div class="section-title">壁纸来源</div>' +
         '<div class="seg">' +
         '<button data-mode="follow-native"' +
         (slot.wallpaperMode === 'follow-native' ? ' class="active"' : '') +
@@ -2983,55 +3085,54 @@ export function buildInjectionExpression(initialPayload) {
         '<div class="section">' +
         '<div class="section-title">侧边栏延伸</div>' +
         '<div class="row"><span>壁纸扩展到侧边栏</span><label class="switch"><input type="checkbox" id="gwt-sidebar"' +
-        (cfg.extendSidebar ? ' checked' : '') +
+        (slot.extendSidebar !== false ? ' checked' : '') +
         '><span></span></label></div>' +
         '<div class="slider-block"><div class="slider-head"><span>侧边栏遮罩透明度</span><span class="slider-val" id="val-sb-op">' +
-        Math.round((1 - (cfg.sidebarOpacity ?? 0.22)) * 100) +
+        Math.round((1 - (slot.sidebarOpacity ?? 0.22)) * 100) +
         '%</span></div><input type="range" id="rng-sb-op" min="0" max="100" value="' +
-        Math.round((1 - (cfg.sidebarOpacity ?? 0.22)) * 100) +
+        Math.round((1 - (slot.sidebarOpacity ?? 0.22)) * 100) +
         '"></div>' +
         '<div class="slider-block"><div class="slider-head"><span>侧边栏磨砂模糊</span><span class="slider-val" id="val-sb-blur">' +
-        Number(cfg.sidebarBlur ?? 6) +
+        Number(slot.sidebarBlur ?? 6) +
         'px</span></div><input type="range" id="rng-sb-blur" min="0" max="36" value="' +
-        Number(cfg.sidebarBlur ?? 6) +
+        Number(slot.sidebarBlur ?? 6) +
         '"></div>' +
         '</div>' +
         '<div class="section">' +
         '<div class="section-title">磨砂回复气泡</div>' +
         '<div class="row"><span>每次回复添加磨砂气泡</span><label class="switch"><input type="checkbox" id="gwt-ab"' +
-        (cfg.assistantBubbleEnabled ? ' checked' : '') +
+        (slot.assistantBubbleEnabled !== false ? ' checked' : '') +
         '><span></span></label></div>' +
         '<div class="row"><span>同步用户输入气泡磨砂</span><label class="switch"><input type="checkbox" id="gwt-ub"' +
-        (cfg.syncUserBubble ? ' checked' : '') +
+        (slot.syncUserBubble !== false ? ' checked' : '') +
         '><span></span></label></div>' +
         '<div class="slider-block"><div class="slider-head"><span>气泡透明度</span><span class="slider-val" id="val-bb-op">' +
-        Math.round((1 - (cfg.bubbleOpacity ?? 0.56)) * 100) +
+        Math.round((1 - (slot.bubbleOpacity ?? 0.56)) * 100) +
         '%</span></div><input type="range" id="rng-bb-op" min="0" max="100" value="' +
-        Math.round((1 - (cfg.bubbleOpacity ?? 0.56)) * 100) +
+        Math.round((1 - (slot.bubbleOpacity ?? 0.56)) * 100) +
         '"></div>' +
         '<div class="slider-block"><div class="slider-head"><span>气泡磨砂模糊</span><span class="slider-val" id="val-bb-blur">' +
-        Number(cfg.bubbleBlur ?? 8) +
+        Number(slot.bubbleBlur ?? 8) +
         'px</span></div><input type="range" id="rng-bb-blur" min="0" max="36" value="' +
-        Number(cfg.bubbleBlur ?? 8) +
+        Number(slot.bubbleBlur ?? 8) +
         '"></div>' +
         '<div class="slider-block"><div class="slider-head"><span>气泡圆角</span><span class="slider-val" id="val-bb-rad">' +
-        Number(cfg.bubbleRadius ?? 20) +
+        Number(slot.bubbleRadius ?? 20) +
         'px</span></div><input type="range" id="rng-bb-rad" min="0" max="32" value="' +
-        Number(cfg.bubbleRadius ?? 20) +
+        Number(slot.bubbleRadius ?? 20) +
         '"></div>' +
         '<div class="slider-block"><div class="slider-head"><span>镜面高光强度</span><span class="slider-val" id="val-lg-spec">' +
-        Math.round((cfg.specularIntensity ?? 0.75) * 100) +
+        Math.round((slot.specularIntensity ?? 0.75) * 100) +
         '%</span></div><input type="range" id="rng-lg-spec" min="0" max="100" value="' +
-        Math.round((cfg.specularIntensity ?? 0.75) * 100) +
+        Math.round((slot.specularIntensity ?? 0.75) * 100) +
         '"></div>' +
         '<div class="slider-block"><div class="slider-head"><span>玻璃色泽增艳</span><span class="slider-val" id="val-lg-sat">' +
-        Math.round((cfg.glassSaturation ?? 0.45) * 100) +
+        Math.round((slot.glassSaturation ?? 0.45) * 100) +
         '%</span></div><input type="range" id="rng-lg-sat" min="0" max="100" value="' +
-        Math.round((cfg.glassSaturation ?? 0.45) * 100) +
+        Math.round((slot.glassSaturation ?? 0.45) * 100) +
         '"></div>' +
         '</div>' +
-        '<div class="footer"><button class="btn" id="gwt-reset" style="flex:0 0 auto">恢复默认</button></div>' +
-        '</div>';
+        '<div class="footer"><button class="btn" id="gwt-reset" style="flex:0 0 auto">恢复默认</button></div>';
 
       const $ = (sel) => panelShadow.querySelector(sel);
 
@@ -3175,15 +3276,28 @@ export function buildInjectionExpression(initialPayload) {
           } catch {}
         });
       }
-      $('#gwt-sidebar')?.addEventListener('change', (e) => commitPatch({ extendSidebar: e.target.checked }, true));
-      $('#gwt-ab')?.addEventListener('change', (e) => commitPatch({ assistantBubbleEnabled: e.target.checked }, true));
-      $('#gwt-ub')?.addEventListener('change', (e) => commitPatch({ syncUserBubble: e.target.checked }, true));
+      $('#gwt-sidebar')?.addEventListener('change', (e) => commitPatch({ extendSidebar: e.target.checked }, true, editMode));
+      $('#gwt-ab')?.addEventListener('change', (e) => commitPatch({ assistantBubbleEnabled: e.target.checked }, true, editMode));
+      $('#gwt-ub')?.addEventListener('change', (e) => commitPatch({ syncUserBubble: e.target.checked }, true, editMode));
 
       panelShadow.querySelectorAll('[data-mode]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          state.pendingForceExtract = true;
+          const nextMode = btn.dataset.mode;
+          if (slot.wallpaperMode === nextMode) return;
+          const willExtract = editMode === hostMode || Boolean(state.config?.shareWallpaperAcrossModes);
+          state.pendingForceExtract = willExtract;
           state.lastExtractedKeyByMode[editMode] = '';
-          commitPatch({ wallpaperMode: btn.dataset.mode }, true, editMode);
+          applyLocalPatch(
+            {
+              extractedPalette: {
+                ...(slot.extractedPalette || {}),
+                sourceKey: '',
+                tone: '',
+              },
+            },
+            editMode
+          );
+          commitPatch({ wallpaperMode: nextMode, clientWillExtract: willExtract }, true, editMode);
           renderPanel();
         });
       });
@@ -3197,16 +3311,55 @@ export function buildInjectionExpression(initialPayload) {
 
       panelShadow.querySelectorAll('[data-preset]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          state.pendingForceExtract = true;
+          const targetId = btn.dataset.preset;
+          const alreadySelected = slot.wallpaperMode === 'preset' && slot.presetId === targetId;
+          if (alreadySelected) {
+            const needsReset =
+              (slot.wallpaperFit || 'cover') !== 'cover' ||
+              Number(slot.wallpaperScale ?? 1) !== 1 ||
+              Number(slot.wallpaperOffsetX || 0) !== 0 ||
+              Number(slot.wallpaperOffsetY || 0) !== 0;
+            if (!needsReset) return;
+            commitPatch(
+              {
+                wallpaperFit: 'cover',
+                wallpaperScale: 1,
+                wallpaperOffsetX: 0,
+                wallpaperOffsetY: 0,
+              },
+              true,
+              editMode
+            );
+            renderPanel();
+            return;
+          }
+          const presetMeta = (state.presets || []).find((p) => p.id === targetId);
+          const expectedTone =
+            editMode === 'light'
+              ? presetMeta?.lightTone || presetMeta?.defaultTone || ''
+              : presetMeta?.defaultTone || '';
+          const willExtract = editMode === hostMode || Boolean(state.config?.shareWallpaperAcrossModes);
+          state.pendingForceExtract = willExtract;
           state.lastExtractedKeyByMode[editMode] = '';
+          applyLocalPatch(
+            {
+              extractedPalette: {
+                ...(slot.extractedPalette || {}),
+                sourceKey: '',
+                tone: expectedTone,
+              },
+            },
+            editMode
+          );
           commitPatch(
             {
               wallpaperMode: 'preset',
-              presetId: btn.dataset.preset,
+              presetId: targetId,
               wallpaperFit: 'cover',
               wallpaperScale: 1,
               wallpaperOffsetX: 0,
               wallpaperOffsetY: 0,
+              clientWillExtract: willExtract,
             },
             true,
             editMode
@@ -3495,7 +3648,7 @@ export function buildInjectionExpression(initialPayload) {
             layer.style.width = leftPanelW + 'px';
           }
           layer.style.visibility = 'hidden';
-          layer.style.opacity = '0';
+          layer.style.opacity = '';
           layer.style.transform = 'translate3d(' + (-leftPanelW) + 'px, 0, 0)';
           return;
         }
@@ -3504,7 +3657,7 @@ export function buildInjectionExpression(initialPayload) {
           layer.style.width = leftPanelW + 'px';
         }
         layer.style.visibility = 'visible';
-        layer.style.opacity = w < 44 ? String(Math.round((w / 44) * 1000) / 1000) : '1';
+        layer.style.opacity = w < 44 ? String(Math.round((w / 44) * 1000) / 1000) : '';
         layer.style.transform = 'translate3d(' + (w + SB_FEATHER_PX - leftPanelW) + 'px, 0, 0)';
       } else {
         if (w === lastRightSbW) return;
@@ -3515,7 +3668,7 @@ export function buildInjectionExpression(initialPayload) {
             layer.style.width = rightPanelW + 'px';
           }
           layer.style.visibility = 'hidden';
-          layer.style.opacity = '0';
+          layer.style.opacity = '';
           layer.style.transform = 'translate3d(' + rightPanelW + 'px, 0, 0)';
           return;
         }
@@ -3524,7 +3677,7 @@ export function buildInjectionExpression(initialPayload) {
           layer.style.width = rightPanelW + 'px';
         }
         layer.style.visibility = 'visible';
-        layer.style.opacity = w < 44 ? String(Math.round((w / 44) * 1000) / 1000) : '1';
+        layer.style.opacity = w < 44 ? String(Math.round((w / 44) * 1000) / 1000) : '';
         layer.style.transform = 'translate3d(' + (rightPanelW - w - SB_FEATHER_PX) + 'px, 0, 0)';
       }
     }

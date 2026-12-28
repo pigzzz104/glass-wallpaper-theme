@@ -2,6 +2,22 @@
 
 本文件记录 Glass Wallpaper Theme 的版本演进与关键变更。`v1.0.0` 至 `v2.0.12` 阶段为本地原地开发，在 `v2.0.12` 建立首个 Git 基线并按真实开发记录归档；自 `v2.1.0` 起按提交与标签完整追踪。
 
+## v2.2.4
+
+### 全窗口 16:9 角色壁纸与动静态适配
+- 内置 3K 16:9 全窗口动静态壁纸资源 `assets/wallpapers/gemini-neon.svg`、`assets/wallpapers/gemini-carbon.svg` 与 `assets/wallpapers/gemini-helium.svg`，顶部预留顶栏安全高度并将元素卡片按宽屏比例左移，无外部皮肤插件依赖即可直接选用。
+- 含 `@keyframes` 或 SMIL 动画的静态冻结 SVG 统一纳入动态支持识别，切换至动态模式时自动剥离全局 `animation: none !important` 冻结规则，深浅外观在「跟随主题」与「内置预设」下均稳定提供动态效果开关。
+
+### 预设切换稳定性、零闪烁与侧边栏磨砂
+- `color-palette.mjs` 跳过内嵌 `<image>` 位图的复合 SVG 源码正则扫色；`config-store.mjs` 为全部 5 套内置预设提供经 48×48 像素校验的基准色板与极性，重复点击同一预设不覆盖色板，消除预设切换时的极性误报与配色跳变。
+- 预设壁纸请求显式携带 `preset` 与版本号参数，Bridge 仅对自描述的 `preset` 或 `file` 请求启用长缓存，配置依赖请求返回 `private, no-cache`，彻底避免切换预设时的缓存串图。
+- `renderWallpaper` 采用离屏解码双缓冲原子替换，并为每张 `<img>` 绑定 `dataset.gwtMediaKey` 与 `inFlightMediaKey` 竞态校验；悬浮设置面板持久化 `<style>` 与 `.panel` 外壳节点，消除切图空帧闪烁、面板磨砂重建闪烁与离屏期误取旧图色板的问题。
+- 移除 `.agy-gwt-sb-backdrop` 的 `contain: strict` 与 `will-change: opacity`，解除 Chromium Backdrop Root 截断，使左右侧边栏 `.agy-gwt-sb-blur` 正常透出并实时响应磨砂模糊与玻璃增艳调节。
+
+### 双槽位全参数独立存储
+- `SLOT_KEYS` 扩展覆盖侧边栏延伸、侧边栏遮罩透明度与磨砂模糊、助手与用户磨砂气泡开关、气泡透明度、磨砂模糊、圆角、镜面高光强度与玻璃色泽增艳全部外观参数，旧配置升级自动继承原有顶层设置。
+- 悬浮面板与侧栏面板将「外观槽位」置顶，支持浅色与深色外观完全独立调节所有壁纸与玻璃材质参数，或开启「深浅外观共用一套参数」同步管理；CLI 配合 `--light` / `--dark` 参数与守护进程初始注入载荷同步对齐。
+
 ## v2.2.0
 
 ### 深浅双槽位主架构与原生外观同步

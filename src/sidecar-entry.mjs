@@ -13,6 +13,7 @@ import {
   loadConfig,
   resolveActiveWallpaperAsset,
   resolvePresetPath,
+  unfreezeSvgAnimations,
 } from './config-store.mjs';
 import {
   applyBase64Upload,
@@ -126,6 +127,7 @@ app.api(
       const svgFit = String(data?.fit || slot.wallpaperFit || 'cover');
       if (svgFit !== 'cover') text = adjustSvgFit(text, svgFit);
       if (effectiveMotion === 'static') text = freezeSvgAnimations(text);
+      else text = unfreezeSvgAnimations(text);
       return new Response(Buffer.from(text, 'utf8'), { contentType: mime, headers: cacheHeaders });
     }
 

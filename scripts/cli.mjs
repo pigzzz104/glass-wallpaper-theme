@@ -217,7 +217,8 @@ async function main() {
   if (cmd === 'on') patch = { enabled: true };
   else if (cmd === 'off') patch = { enabled: false };
   else if (cmd === 'reset') {
-    const next = saveConfig({}, { replace: true });
+    const saved = saveConfig({}, { replace: true });
+    const { config: next } = syncAdaptiveThemesFromConfig(saved, { tryExtractSvg: true });
     await notifyOrEnsureDaemon();
     console.log(JSON.stringify({ ok: true, config: next }, null, 2));
     return;

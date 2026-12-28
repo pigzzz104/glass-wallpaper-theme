@@ -1,7 +1,7 @@
 {
   "name": "glass-wallpaper-theme",
   "displayName": "Glass Wallpaper Theme",
-  "version": "2.2.0",
+  "version": "2.2.4",
   "description": "通过 CDP 将壁纸无缝扩展到侧边栏，并为每次助手回复添加与用户输入一致的半透明磨砂气泡，支持自定义静态/动态壁纸与透明度实时调节。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

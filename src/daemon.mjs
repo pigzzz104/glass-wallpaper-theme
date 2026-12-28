@@ -7,12 +7,12 @@ import { evaluateOnTarget } from './cdp-client.mjs';
 import { discoverAntigravityTargets } from './cdp-targets.mjs';
 import {
   getThemesForConfig,
-  listPresets,
   listUserWallpapers,
   loadConfig,
   resolveActiveWallpaperAssets,
   syncAdaptiveThemesFromConfig,
 } from './config-store.mjs';
+import { buildPublicPresets } from './settings-actions.mjs';
 import { BUNDLE_VERSION, buildDisposeExpression, buildInjectionExpression, buildPushStateExpression } from './page-bundle.mjs';
 import { CONFIG_FILE, DATA_DIR, resolveLeaseFilePath } from './paths.mjs';
 
@@ -199,13 +199,7 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
       asset: assets.dark,
       assets,
       themes: getThemesForConfig(config),
-      presets: listPresets().map((p) => ({
-        id: p.id,
-        label: p.label,
-        group: p.group,
-        supportsDynamic: p.supportsDynamic,
-        supportsLightVariant: Boolean(p.supportsLightVariant),
-      })),
+      presets: buildPublicPresets(),
       userWallpapers: listUserWallpapers(),
     };
   }

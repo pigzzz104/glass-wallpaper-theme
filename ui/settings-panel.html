@@ -344,7 +344,11 @@
       'wallpaperMode', 'presetId', 'customWallpaperPath', 'motionMode',
       'wallpaperOpacity', 'wallpaperBlur', 'wallpaperDim', 'wallpaperFit',
       'wallpaperScale', 'wallpaperOffsetX', 'wallpaperOffsetY',
-      'accentOverride', 'extractedPalette'
+      'accentOverride', 'extractedPalette',
+      'extendSidebar', 'sidebarOpacity', 'sidebarBlur',
+      'assistantBubbleEnabled', 'syncUserBubble',
+      'bubbleOpacity', 'bubbleBlur', 'bubbleRadius',
+      'specularIntensity', 'glassSaturation'
     ]);
     let state = { config: {}, asset: null, assets: null, themes: null, launcher: null, presets: [], userWallpapers: [], error: '', notice: '', pickerOpen: false, editMode: '' };
     let debounce = null;
@@ -485,11 +489,11 @@
       const effectiveMode = tone === 'light' || tone === 'dark' ? tone : sysMode;
       const isLight = effectiveMode === 'light';
       const seeds = isLight ? state.themes?.light?.seeds : state.themes?.dark?.seeds;
-      const sbPct = Math.round((c.sidebarOpacity ?? 0.22) * 100);
-      const blurPx = Number(c.sidebarBlur ?? 6);
-      const radPx = Math.min(20, Number(c.bubbleRadius ?? 16));
-      const sp = Math.max(0, Math.min(1, Number(c.specularIntensity ?? 0.75)));
-      const satNorm = Math.max(0, Math.min(1, Number(c.glassSaturation ?? 0.45)));
+      const sbPct = Math.round((slot.sidebarOpacity ?? 0.22) * 100);
+      const blurPx = Number(slot.sidebarBlur ?? 6);
+      const radPx = Math.min(20, Number(slot.bubbleRadius ?? 16));
+      const sp = Math.max(0, Math.min(1, Number(slot.specularIntensity ?? 0.75)));
+      const satNorm = Math.max(0, Math.min(1, Number(slot.glassSaturation ?? 0.45)));
       const satVal = (1 + satNorm * 0.55).toFixed(2);
       const fmtA = (n) => Math.max(0, Math.min(1, Math.round(n * 1000) / 1000));
       if (seeds) {
@@ -617,6 +621,11 @@
       const slotAsset = getAsset(editMode);
       const l = state.launcher || {};
       const app = document.getElementById('app');
+      const activePresetMeta = (state.presets || []).find((p) => p.id === slot.presetId);
+      const supportsMotion =
+        slot.wallpaperMode === 'preset' && activePresetMeta
+          ? Boolean(activePresetMeta.supportsDynamic)
+          : Boolean(slotAsset?.supportsMotion);
       const presetBtns = (state.presets || [])
         .map((p) => `<button class="preset-btn ${slot.wallpaperMode === 'preset' && slot.presetId === p.id ? 'active' : ''}" data-preset="${escapeHtml(p.id)}">${escapeHtml(p.label)}</button>`)
         .join('');
@@ -667,13 +676,17 @@
         ${cdpCard}
 
         <div class="card">
-          <h2>壁纸来源</h2>
-          <div class="row"><span>深浅外观共用同一张壁纸</span><input type="checkbox" id="chk-share-wp" ${c.shareWallpaperAcrossModes ? 'checked' : ''}/></div>
+          <h2>外观槽位</h2>
+          <div class="row"><span>深浅外观共用一套参数</span><input type="checkbox" id="chk-share-wp" ${c.shareWallpaperAcrossModes ? 'checked' : ''}/></div>
           ${!c.shareWallpaperAcrossModes ? `
-          <div class="seg">
+          <div class="seg" style="margin-bottom:0">
             <button data-edit-slot="light" class="${editMode === 'light' ? 'active' : ''}">${sysMode === 'light' ? '<span class="slot-dot"></span>' : ''}浅色外观</button>
             <button data-edit-slot="dark" class="${editMode === 'dark' ? 'active' : ''}">${sysMode === 'dark' ? '<span class="slot-dot"></span>' : ''}深色外观</button>
           </div>` : ''}
+        </div>
+
+        <div class="card">
+          <h2>壁纸来源</h2>
           <div class="seg">
             <button data-mode="follow-native" class="${slot.wallpaperMode === 'follow-native' ? 'active' : ''}">跟随主题</button>
             <button data-mode="preset" class="${slot.wallpaperMode === 'preset' ? 'active' : ''}">内置预设</button>
@@ -696,7 +709,7 @@
               return `<div class="wp-card ${active ? 'active' : ''}" data-use-path="${safePath}" title="${safeName}">${media}<span class="wp-card-name">${safeName}</span><button class="wp-card-del" data-del-name="${safeName}" title="删除">×</button></div>`;
             }).join('')}</div>` : ''}
           ` : ''}
-          ${slot.wallpaperMode !== 'none' && (slot.wallpaperMode !== 'custom' || Boolean(slot.customWallpaperPath)) && slotAsset?.supportsMotion ? `
+          ${slot.wallpaperMode !== 'none' && (slot.wallpaperMode !== 'custom' || Boolean(slot.customWallpaperPath)) && supportsMotion ? `
           <div class="row" style="margin-top:8px"><span>动态效果</span><input type="checkbox" id="chk-motion" ${slot.motionMode === 'dynamic' ? 'checked' : ''}/></div>` : ''}
           ${conflictMsg ? `<div class="conflict-tip">${escapeHtml(conflictMsg)}</div>` : ''}
           ${safeError ? `<div class="err">${safeError}</div>` : ''}
@@ -771,40 +784,40 @@
 
         <div class="card">
           <h2>侧边栏延伸</h2>
-          <div class="row"><span>壁纸扩展到侧边栏</span><input type="checkbox" id="chk-sb" ${c.extendSidebar ? 'checked' : ''}/></div>
+          <div class="row"><span>壁纸扩展到侧边栏</span><input type="checkbox" id="chk-sb" ${slot.extendSidebar !== false ? 'checked' : ''}/></div>
           <div class="slider-row">
-            <div class="slider-head"><span>侧边栏遮罩透明度</span><span id="v-sb">${Math.round((1 - (c.sidebarOpacity ?? 0.22)) * 100)}%</span></div>
-            <input type="range" id="r-sb" min="0" max="100" value="${Math.round((1 - (c.sidebarOpacity ?? 0.22)) * 100)}"/>
+            <div class="slider-head"><span>侧边栏遮罩透明度</span><span id="v-sb">${Math.round((1 - (slot.sidebarOpacity ?? 0.22)) * 100)}%</span></div>
+            <input type="range" id="r-sb" min="0" max="100" value="${Math.round((1 - (slot.sidebarOpacity ?? 0.22)) * 100)}"/>
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>侧边栏磨砂模糊</span><span id="v-sbblur">${Number(c.sidebarBlur ?? 6)}px</span></div>
-            <input type="range" id="r-sbblur" min="0" max="36" value="${Number(c.sidebarBlur ?? 6)}"/>
+            <div class="slider-head"><span>侧边栏磨砂模糊</span><span id="v-sbblur">${Number(slot.sidebarBlur ?? 6)}px</span></div>
+            <input type="range" id="r-sbblur" min="0" max="36" value="${Number(slot.sidebarBlur ?? 6)}"/>
           </div>
         </div>
 
         <div class="card">
           <h2>回复磨砂气泡</h2>
-          <div class="row"><span>每次回复添加磨砂气泡</span><input type="checkbox" id="chk-ab" ${c.assistantBubbleEnabled ? 'checked' : ''}/></div>
-          <div class="row"><span>同步用户输入气泡磨砂</span><input type="checkbox" id="chk-ub" ${c.syncUserBubble ? 'checked' : ''}/></div>
+          <div class="row"><span>每次回复添加磨砂气泡</span><input type="checkbox" id="chk-ab" ${slot.assistantBubbleEnabled !== false ? 'checked' : ''}/></div>
+          <div class="row"><span>同步用户输入气泡磨砂</span><input type="checkbox" id="chk-ub" ${slot.syncUserBubble !== false ? 'checked' : ''}/></div>
           <div class="slider-row">
-            <div class="slider-head"><span>气泡透明度</span><span id="v-bb">${Math.round((1 - (c.bubbleOpacity ?? 0.56)) * 100)}%</span></div>
-            <input type="range" id="r-bb" min="0" max="100" value="${Math.round((1 - (c.bubbleOpacity ?? 0.56)) * 100)}"/>
+            <div class="slider-head"><span>气泡透明度</span><span id="v-bb">${Math.round((1 - (slot.bubbleOpacity ?? 0.56)) * 100)}%</span></div>
+            <input type="range" id="r-bb" min="0" max="100" value="${Math.round((1 - (slot.bubbleOpacity ?? 0.56)) * 100)}"/>
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>气泡磨砂模糊</span><span id="v-bbblur">${Number(c.bubbleBlur ?? 8)}px</span></div>
-            <input type="range" id="r-bbblur" min="0" max="36" value="${Number(c.bubbleBlur ?? 8)}"/>
+            <div class="slider-head"><span>气泡磨砂模糊</span><span id="v-bbblur">${Number(slot.bubbleBlur ?? 8)}px</span></div>
+            <input type="range" id="r-bbblur" min="0" max="36" value="${Number(slot.bubbleBlur ?? 8)}"/>
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>气泡圆角</span><span id="v-bbrad">${Number(c.bubbleRadius ?? 20)}px</span></div>
-            <input type="range" id="r-bbrad" min="0" max="32" value="${Number(c.bubbleRadius ?? 20)}"/>
+            <div class="slider-head"><span>气泡圆角</span><span id="v-bbrad">${Number(slot.bubbleRadius ?? 20)}px</span></div>
+            <input type="range" id="r-bbrad" min="0" max="32" value="${Number(slot.bubbleRadius ?? 20)}"/>
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>镜面高光强度</span><span id="v-spec">${Math.round((c.specularIntensity ?? 0.75) * 100)}%</span></div>
-            <input type="range" id="r-spec" min="0" max="100" value="${Math.round((c.specularIntensity ?? 0.75) * 100)}"/>
+            <div class="slider-head"><span>镜面高光强度</span><span id="v-spec">${Math.round((slot.specularIntensity ?? 0.75) * 100)}%</span></div>
+            <input type="range" id="r-spec" min="0" max="100" value="${Math.round((slot.specularIntensity ?? 0.75) * 100)}"/>
           </div>
           <div class="slider-row">
-            <div class="slider-head"><span>玻璃色泽增艳</span><span id="v-sat">${Math.round((c.glassSaturation ?? 0.45) * 100)}%</span></div>
-            <input type="range" id="r-sat" min="0" max="100" value="${Math.round((c.glassSaturation ?? 0.45) * 100)}"/>
+            <div class="slider-head"><span>玻璃色泽增艳</span><span id="v-sat">${Math.round((slot.glassSaturation ?? 0.45) * 100)}%</span></div>
+            <input type="range" id="r-sat" min="0" max="100" value="${Math.round((slot.glassSaturation ?? 0.45) * 100)}"/>
           </div>
         </div>
 
@@ -919,7 +932,11 @@
       document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { update({ wallpaperMode: b.dataset.mode }, true); render(); }));
       document.getElementById('chk-motion')?.addEventListener('change', (e) => { update({ motionMode: e.target.checked ? 'dynamic' : 'static' }, true); render(); });
       document.querySelectorAll('[data-fit]').forEach((b) => b.addEventListener('click', () => { update({ wallpaperFit: b.dataset.fit }, true); render(); }));
-      document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => { update({ wallpaperMode: 'preset', presetId: b.dataset.preset }, true); render(); }));
+      document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
+        if (slot.wallpaperMode === 'preset' && slot.presetId === b.dataset.preset) return;
+        update({ wallpaperMode: 'preset', presetId: b.dataset.preset }, true);
+        render();
+      }));
 
       const bind = (id, vid, key, fn, fmt) => {
         const el = document.getElementById(id);

@@ -17,6 +17,7 @@ import {
   resolvePresetPath,
   saveConfig,
   syncAdaptiveThemesFromConfig,
+  unfreezeSvgAnimations,
 } from './config-store.mjs';
 import {
   applyBase64Upload,
@@ -266,6 +267,8 @@ function streamMediaFile(req, res, filePath, { freezeSvg = false, svgFit = 'cove
     }
     if (freezeSvg) {
       text = freezeSvgAnimations(text);
+    } else {
+      text = unfreezeSvgAnimations(text);
     }
     const buf = Buffer.from(text, 'utf8');
     res.writeHead(200, {
@@ -420,7 +423,7 @@ export async function startBridgeServer({
 
       const freezeSvg = effectiveMotion === 'static' && extname(targetPath).toLowerCase() === '.svg';
       const svgFit = url.searchParams.get('fit') || slot.wallpaperFit || 'cover';
-      const immutableHint = Boolean(url.searchParams.get('v') || url.searchParams.get('k'));
+      const immutableHint = Boolean(userFile || presetOverride);
       streamMediaFile(req, res, targetPath, { freezeSvg, svgFit, immutableHint });
       return;
     }

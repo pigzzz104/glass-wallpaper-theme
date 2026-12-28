@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Glass Wallpaper Theme</title>
+  <!--__GWT_HEAD_EXTRA__-->
   <style>
     :root {
       color-scheme: normal;
@@ -312,8 +313,47 @@
   <div id="app"></div>
   <script>
     const BOOT = __GWT_BOOTSTRAP__;
+    const IS_SIDECAR = BOOT.mode === 'sidecar' || (!BOOT.apiBase && typeof window.sidecar === 'object');
     let state = { config: {}, asset: null, themes: null, launcher: null, presets: [], userWallpapers: [], error: '', notice: '', pickerOpen: false };
     let debounce = null;
+
+    function escapeHtml(raw) {
+      return String(raw ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function readSidecarToken() {
+      const injected = window.__ANTIGRAVITY_SIDECAR_CONFIG__;
+      if (injected && typeof injected.token === 'string' && injected.token) return injected.token;
+      const rawSearch =
+        typeof window.__ANTIGRAVITY_SIDECAR_SEARCH__ === 'string' && window.__ANTIGRAVITY_SIDECAR_SEARCH__
+          ? window.__ANTIGRAVITY_SIDECAR_SEARCH__
+          : window.location.search || '';
+      const search = rawSearch && !rawSearch.startsWith('?') ? '?' + rawSearch : rawSearch;
+      return new URLSearchParams(search).get('token') || '';
+    }
+
+    function buildWallpaperUrl(params) {
+      const q = new URLSearchParams();
+      if (BOOT.token) q.set('t', BOOT.token);
+      for (const [k, v] of Object.entries(params || {})) {
+        if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
+      }
+      return (BOOT.apiBase || '') + '/api/wallpaper?' + q.toString();
+    }
+
+    function readFileAsBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('读取文件失败'));
+        reader.readAsDataURL(file);
+      });
+    }
 
     function hexToHsv(hex) {
       const m = String(hex || '').trim().match(/^#?([0-9a-fA-F]{6})$/);
@@ -398,7 +438,17 @@
     async function api(path, options = {}) {
       const headers = Object.assign({}, options.headers || {});
       if (BOOT.token) headers['X-Gwt-Token'] = BOOT.token;
-      const res = await fetch((BOOT.apiBase || '') + path, { ...options, headers });
+      const targetUrl = (BOOT.apiBase || '') + path;
+      let res;
+      if (IS_SIDECAR && window.sidecar && typeof window.sidecar.fetch === 'function') {
+        res = await window.sidecar.fetch(targetUrl, { ...options, headers });
+      } else {
+        if (IS_SIDECAR) {
+          const st = readSidecarToken();
+          if (st) headers['X-Sidecar-Token'] = st;
+        }
+        res = await fetch(targetUrl, { ...options, headers });
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + res.status));
       return data;
@@ -471,18 +521,20 @@
       const l = state.launcher || {};
       const app = document.getElementById('app');
       const presetBtns = (state.presets || [])
-        .map((p) => `<button class="preset-btn ${c.wallpaperMode === 'preset' && c.presetId === p.id ? 'active' : ''}" data-preset="${p.id}">${p.label}</button>`)
+        .map((p) => `<button class="preset-btn ${c.wallpaperMode === 'preset' && c.presetId === p.id ? 'active' : ''}" data-preset="${escapeHtml(p.id)}">${escapeHtml(p.label)}</button>`)
         .join('');
 
-      const launcherLabel = l.preferredLauncher ? l.preferredLauncher.name : '';
+      const launcherLabel = escapeHtml(l.preferredLauncher ? l.preferredLauncher.name : '');
+      const safeNotice = escapeHtml(state.notice);
+      const safeError = escapeHtml(state.error);
       const cdpCard = l.cdpConnected
         ? `<div class="card cdp-bar">
             <div class="cdp-head">
               <div><span class="cdp-dot ok"></span><strong>CDP 已连接</strong></div>
-              <span style="opacity:0.75;font-size:12px">${launcherLabel || ('端口 ' + (l.livePorts?.[0] || ''))}</span>
+              <span style="opacity:0.75;font-size:12px">${launcherLabel || ('端口 ' + escapeHtml(l.livePorts?.[0] || ''))}</span>
             </div>
             ${!l.hasExternalLauncher && !l.hasOwnLauncher ? `<div class="cdp-actions"><button class="btn" id="btn-install-launcher">生成启动器</button></div>` : ''}
-            ${state.notice ? `<div class="cdp-msg">${state.notice}</div>` : ''}
+            ${safeNotice ? `<div class="cdp-msg">${safeNotice}</div>` : ''}
           </div>`
         : `<div class="card cdp-bar">
             <div class="cdp-head">
@@ -493,7 +545,7 @@
               <button class="btn primary" id="btn-relaunch-debug">重启并开启调试</button>
               ${!l.hasExternalLauncher && !l.hasOwnLauncher ? `<button class="btn" id="btn-install-launcher">生成启动器</button>` : ''}
             </div>
-            ${state.notice ? `<div class="cdp-msg">${state.notice}</div>` : ''}
+            ${safeNotice ? `<div class="cdp-msg">${safeNotice}</div>` : ''}
           </div>`;
 
       app.innerHTML = `
@@ -518,18 +570,19 @@
             <input type="file" id="inp-file" accept="image/*,video/mp4,video/webm,video/quicktime,video/ogg,video/x-matroska,.png,.jpg,.jpeg,.webp,.gif,.apng,.avif,.svg,.bmp,.mp4,.webm,.mov,.m4v,.ogv,.mkv" style="display:none"/>
             ${(state.userWallpapers || []).length ? `<div class="wp-grid">${(state.userWallpapers || []).slice(0, 8).map((w) => {
               const active = c.customWallpaperPath === w.path;
-              const thumb = `${BOOT.apiBase}/api/wallpaper?t=${encodeURIComponent(BOOT.token)}&file=${encodeURIComponent(w.name)}&motion=static`;
-              const safeName = w.name.replace(/"/g, '&quot;');
-              const safePath = w.path.replace(/"/g, '&quot;');
-              const media = w.kind === 'video'
+              const thumb = escapeHtml(buildWallpaperUrl({ file: w.name, motion: 'static', v: w.mtimeMs || 0 }));
+              const safeName = escapeHtml(w.name);
+              const safePath = escapeHtml(w.path);
+              const useImgForLargeVideo = IS_SIDECAR && w.kind === 'video' && Number(w.size || 0) > 25 * 1024 * 1024;
+              const media = w.kind === 'video' && !useImgForLargeVideo
                 ? `<video src="${thumb}" muted preload="metadata" playsinline></video><span class="wp-card-badge">视频</span>`
-                : `<img src="${thumb}" alt="" loading="lazy"/>${w.kind === 'animated-image' ? '<span class="wp-card-badge">动图</span>' : ''}`;
+                : `<img src="${thumb}" alt="" loading="lazy"/>${w.kind === 'video' ? '<span class="wp-card-badge">视频</span>' : w.kind === 'animated-image' ? '<span class="wp-card-badge">动图</span>' : ''}`;
               return `<div class="wp-card ${active ? 'active' : ''}" data-use-path="${safePath}" title="${safeName}">${media}<span class="wp-card-name">${safeName}</span><button class="wp-card-del" data-del-name="${safeName}" title="删除">×</button></div>`;
             }).join('')}</div>` : ''}
           ` : ''}
           ${c.wallpaperMode !== 'none' && (c.wallpaperMode !== 'custom' || Boolean(c.customWallpaperPath)) && state.asset?.supportsMotion ? `
           <div class="row" style="margin-top:8px"><span>动态效果</span><input type="checkbox" id="chk-motion" ${c.motionMode === 'dynamic' ? 'checked' : ''}/></div>` : ''}
-          ${state.error ? `<div class="err">${state.error}</div>` : ''}
+          ${safeError ? `<div class="err">${safeError}</div>` : ''}
         </div>
 
         <div class="card">
@@ -774,15 +827,28 @@
       const uploadFile = async (file) => {
         if (!file) return;
         try {
-          const buf = await file.arrayBuffer();
-          const data = await api('/api/upload', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/octet-stream',
-              'X-Filename': encodeURIComponent(file.name),
-            },
-            body: buf,
-          });
+          let data;
+          if (IS_SIDECAR) {
+            if (file.size > 40 * 1024 * 1024) {
+              throw new Error('侧栏模式仅支持 40MB 以内上传，大视频请在右上角悬浮面板上传');
+            }
+            const dataBase64 = await readFileAsBase64(file);
+            data = await api('/api/upload', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ filename: file.name, dataBase64 }),
+            });
+          } else {
+            const buf = await file.arrayBuffer();
+            data = await api('/api/upload', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'X-Filename': encodeURIComponent(file.name),
+              },
+              body: buf,
+            });
+          }
           if (data.config) state.config = data.config;
           if (data.asset) state.asset = data.asset;
           if (data.themes) state.themes = data.themes;
@@ -854,10 +920,18 @@
       });
 
       document.getElementById('btn-reset')?.addEventListener('click', async () => {
-        const data = await api('/api/reset', { method: 'POST' });
-        if (data.config) state.config = data.config;
-        if (data.asset) state.asset = data.asset;
-        render();
+        try {
+          const data = await api('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+          if (data.config) state.config = data.config;
+          if (data.asset) state.asset = data.asset;
+          if (data.themes) state.themes = data.themes;
+          if (data.userWallpapers) state.userWallpapers = data.userWallpapers;
+          applyPanelThemeTokens();
+          render();
+        } catch (err) {
+          state.error = err.message;
+          render();
+        }
       });
     }
 

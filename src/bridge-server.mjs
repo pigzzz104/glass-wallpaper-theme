@@ -4,23 +4,27 @@ import { createReadStream, createWriteStream, existsSync, readFileSync, renameSy
 import http from 'node:http';
 import { basename, extname, join } from 'node:path';
 import {
-  ALL_WALLPAPER_EXTENSIONS,
   MIME_BY_EXT,
   adjustSvgFit,
   deleteUserWallpaperFile,
-  detectMediaKind,
   freezeSvgAnimations,
-  getThemesForConfig,
   listPresets,
   listUserWallpapers,
   loadConfig,
   prepareUserWallpaperTarget,
   resolveActiveWallpaperAsset,
   saveConfig,
-  saveUserWallpaperFile,
   syncAdaptiveThemesFromConfig,
 } from './config-store.mjs';
-import { UI_PANEL_HTML, USER_WALLPAPERS_DIR, expandUserPath } from './paths.mjs';
+import {
+  applyBase64Upload,
+  applyConfigPatch,
+  applyPickedWallpaperPath,
+  applySavedWallpaperAsset,
+  buildSettingsState,
+  resetSettingsConfig,
+} from './settings-actions.mjs';
+import { UI_PANEL_HTML, USER_WALLPAPERS_DIR } from './paths.mjs';
 import {
   inspectLauncherStatus,
   installCompatibleLauncher,
@@ -370,10 +374,12 @@ export async function startBridgeServer({
         res.end('Forbidden');
         return;
       }
-      const html = readFileSync(UI_PANEL_HTML, 'utf8').replace(
-        '__GWT_BOOTSTRAP__',
-        JSON.stringify({ apiBase: `http://127.0.0.1:${boundPort}`, token: bridgeToken })
-      );
+      const html = readFileSync(UI_PANEL_HTML, 'utf8')
+        .replace('<!--__GWT_HEAD_EXTRA__-->', '')
+        .replace(
+          '__GWT_BOOTSTRAP__',
+          JSON.stringify({ apiBase: `http://127.0.0.1:${boundPort}`, token: bridgeToken, mode: 'bridge' })
+        );
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(html);
       return;
@@ -424,24 +430,15 @@ export async function startBridgeServer({
     }
 
     if (method === 'GET' && pathname === '/api/state') {
-      const config = loadConfig();
-      const asset = resolveActiveWallpaperAsset(config);
       const launcher = await inspectLauncherStatus();
-      sendJson(res, 200, {
-        ok: true,
-        config,
-        asset,
-        launcher,
-        themes: getThemesForConfig(config),
-        presets: listPresets().map((p) => ({
-          id: p.id,
-          label: p.label,
-          group: p.group,
-          supportsDynamic: p.supportsDynamic,
-        })),
-        userWallpapers: listUserWallpapers(),
-        status: typeof getStatus === 'function' ? getStatus() : {},
-      });
+      sendJson(
+        res,
+        200,
+        buildSettingsState({
+          launcher,
+          status: typeof getStatus === 'function' ? getStatus() : {},
+        })
+      );
       return;
     }
 
@@ -505,49 +502,11 @@ export async function startBridgeServer({
       try {
         const buf = await readBodyBuffer(req, MAX_JSON_BODY);
         const body = buf.length ? JSON.parse(buf.toString('utf8')) : {};
-        if (typeof body.customWallpaperPath === 'string' && body.customWallpaperPath.trim()) {
-          const expanded = expandUserPath(body.customWallpaperPath);
-          const ext = extname(expanded).toLowerCase();
-          if (!existsSync(expanded) || !statSync(expanded).isFile()) {
-            sendJson(res, 400, { ok: false, error: `文件不存在：${expanded}` });
-            return;
-          }
-          if (!ALL_WALLPAPER_EXTENSIONS.has(ext)) {
-            sendJson(res, 400, { ok: false, error: `不支持的文件格式：${ext}` });
-            return;
-          }
-          body.customWallpaperPath = expanded;
-          if (!Object.prototype.hasOwnProperty.call(body, 'motionMode')) {
-            const mediaKind = detectMediaKind(expanded);
-            if (mediaKind === 'video' || mediaKind === 'animated-image') {
-              body.motionMode = 'dynamic';
-            }
-          }
-        }
-        const savedCfg = saveConfig(body);
-        const touchedThemeOrWallpaper =
-          Object.prototype.hasOwnProperty.call(body, 'wallpaperMode') ||
-          Object.prototype.hasOwnProperty.call(body, 'presetId') ||
-          Object.prototype.hasOwnProperty.call(body, 'customWallpaperPath') ||
-          Object.prototype.hasOwnProperty.call(body, 'accentOverride') ||
-          Object.prototype.hasOwnProperty.call(body, 'autoThemeColor');
-        const touchedWallpaper =
-          Object.prototype.hasOwnProperty.call(body, 'wallpaperMode') ||
-          Object.prototype.hasOwnProperty.call(body, 'presetId') ||
-          Object.prototype.hasOwnProperty.call(body, 'customWallpaperPath');
-        const { config: next, themes } = touchedThemeOrWallpaper
-          ? syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: touchedWallpaper })
-          : { config: savedCfg, themes: getThemesForConfig(savedCfg) };
+        const out = applyConfigPatch(body);
         if (typeof onConfigChanged === 'function') {
-          void onConfigChanged(next);
+          void onConfigChanged(out.config);
         }
-        sendJson(res, 200, {
-          ok: true,
-          config: next,
-          asset: resolveActiveWallpaperAsset(next),
-          themes,
-          userWallpapers: listUserWallpapers(),
-        });
+        sendJson(res, 200, out);
       } catch (err) {
         sendJson(res, err?.statusCode || 400, { ok: false, error: err?.message || 'Bad request' });
       }
@@ -555,83 +514,47 @@ export async function startBridgeServer({
     }
 
     if (method === 'POST' && pathname === '/api/reset') {
-      const savedCfg = saveConfig({}, { replace: true });
-      const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: true });
+      const out = resetSettingsConfig();
       if (typeof onConfigChanged === 'function') {
-        void onConfigChanged(next);
+        void onConfigChanged(out.config);
       }
-      sendJson(res, 200, { ok: true, config: next, asset: resolveActiveWallpaperAsset(next), themes });
+      sendJson(res, 200, out);
       return;
     }
 
     if (method === 'POST' && pathname === '/api/pick-file') {
-      const picked = await pickLocalWallpaperFile();
-      if (!picked) {
-        sendJson(res, 200, { ok: true, cancelled: true, path: '' });
-        return;
+      try {
+        const picked = await pickLocalWallpaperFile();
+        const out = applyPickedWallpaperPath(picked);
+        if (!out.cancelled && typeof onConfigChanged === 'function') {
+          void onConfigChanged(out.config);
+        }
+        sendJson(res, 200, out);
+      } catch (err) {
+        sendJson(res, err?.statusCode || 400, { ok: false, error: err?.message || '选择文件失败' });
       }
-      const ext = extname(picked).toLowerCase();
-      if (!ALL_WALLPAPER_EXTENSIONS.has(ext)) {
-        sendJson(res, 400, { ok: false, error: `不支持的壁纸格式：${ext}` });
-        return;
-      }
-      const pickedKind = detectMediaKind(picked);
-      const savedCfg = saveConfig({
-        wallpaperMode: 'custom',
-        customWallpaperPath: picked,
-        ...(pickedKind === 'video' || pickedKind === 'animated-image' ? { motionMode: 'dynamic' } : {}),
-      });
-      const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: true });
-      if (typeof onConfigChanged === 'function') {
-        void onConfigChanged(next);
-      }
-      sendJson(res, 200, {
-        ok: true,
-        cancelled: false,
-        path: picked,
-        kind: pickedKind,
-        config: next,
-        themes,
-        asset: resolveActiveWallpaperAsset(next),
-        userWallpapers: listUserWallpapers(),
-      });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/upload') {
       try {
         const contentType = String(req.headers['content-type'] || '').toLowerCase();
-        let saved = null;
+        let out = null;
 
         if (contentType.includes('application/json')) {
           const buf = await readBodyBuffer(req, MAX_UPLOAD_BODY);
           const body = JSON.parse(buf.toString('utf8'));
-          const filename = String(body.filename || 'wallpaper.png');
-          const b64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
-          saved = saveUserWallpaperFile(filename, Buffer.from(b64, 'base64'));
+          out = applyBase64Upload(body);
         } else {
           const filename = decodeURIComponent(String(req.headers['x-filename'] || 'wallpaper.png'));
-          saved = await streamRequestToUserWallpaper(req, filename, MAX_UPLOAD_BODY);
+          const saved = await streamRequestToUserWallpaper(req, filename, MAX_UPLOAD_BODY);
+          out = applySavedWallpaperAsset(saved);
         }
 
-        const autoDynamic = saved.kind === 'video' || saved.kind === 'animated-image';
-        const savedCfg = saveConfig({
-          wallpaperMode: 'custom',
-          customWallpaperPath: saved.path,
-          ...(autoDynamic ? { motionMode: 'dynamic' } : {}),
-        });
-        const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: true });
         if (typeof onConfigChanged === 'function') {
-          void onConfigChanged(next);
+          void onConfigChanged(out.config);
         }
-        sendJson(res, 200, {
-          ok: true,
-          saved,
-          config: next,
-          themes,
-          asset: resolveActiveWallpaperAsset(next),
-          userWallpapers: listUserWallpapers(),
-        });
+        sendJson(res, 200, out);
       } catch (err) {
         sendJson(res, err?.statusCode || 400, { ok: false, error: err?.message || 'Upload failed' });
       }

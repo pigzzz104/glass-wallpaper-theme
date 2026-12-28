@@ -1,21 +1,25 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFile } from 'node:child_process';
-import { extname } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { Response, SidecarApp } from 'sidecar_sdk';
 import {
-  ALL_WALLPAPER_EXTENSIONS,
+  MIME_BY_EXT,
+  adjustSvgFit,
   deleteUserWallpaperFile,
-  detectMediaKind,
-  getThemesForConfig,
+  freezeSvgAnimations,
   listPresets,
   listUserWallpapers,
   loadConfig,
   resolveActiveWallpaperAsset,
-  saveConfig,
-  saveUserWallpaperFile,
-  syncAdaptiveThemesFromConfig,
 } from './config-store.mjs';
-import { UI_PANEL_HTML, expandUserPath } from './paths.mjs';
+import {
+  applyBase64Upload,
+  applyConfigPatch,
+  applyPickedWallpaperPath,
+  buildSettingsState,
+  resetSettingsConfig,
+} from './settings-actions.mjs';
+import { UI_PANEL_HTML, USER_WALLPAPERS_DIR } from './paths.mjs';
 import {
   inspectLauncherStatus,
   installCompatibleLauncher,
@@ -25,6 +29,9 @@ import {
 
 const app = new SidecarApp();
 const NO_STORE = { 'Cache-Control': 'no-store, no-cache, must-revalidate' };
+const MAX_SIDECAR_MEDIA_BYTES = 25 * 1024 * 1024;
+const VIDEO_PLACEHOLDER_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1e2235"/><stop offset="100%" stop-color="#111420"/></linearGradient></defs><rect width="320" height="200" fill="url(#g)"/><circle cx="160" cy="100" r="28" fill="rgba(255,255,255,0.14)" stroke="rgba(255,255,255,0.35)" stroke-width="2"/><polygon points="152,86 178,100 152,114" fill="rgba(255,255,255,0.88)"/></svg>';
 
 function jsonResp(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -55,10 +62,12 @@ function pickLocalFile() {
 }
 
 app.page('/', async () => {
-  const html = readFileSync(UI_PANEL_HTML, 'utf8').replace(
-    '__GWT_BOOTSTRAP__',
-    JSON.stringify({ apiBase: '', token: '' })
-  );
+  const html = readFileSync(UI_PANEL_HTML, 'utf8')
+    .replace('<!--__GWT_HEAD_EXTRA__-->', '<script src="/preload.js"></script>')
+    .replace(
+      '__GWT_BOOTSTRAP__',
+      JSON.stringify({ apiBase: '', token: '', mode: 'sidecar' })
+    );
   return new Response(html, {
     contentType: 'text/html; charset=utf-8',
     headers: NO_STORE,
@@ -66,24 +75,76 @@ app.page('/', async () => {
 });
 
 app.api(
+  '/api/wallpaper',
+  async (data) => {
+    const cfg = loadConfig();
+    const motionOverride = data?.motion;
+    const effectiveMotion =
+      motionOverride === 'static' || motionOverride === 'dynamic' ? motionOverride : cfg.motionMode;
+    const presetOverride = data?.preset;
+    const userFile = data?.file;
+    let targetPath = '';
+
+    if (userFile) {
+      const safeName = basename(String(userFile));
+      if (safeName && safeName !== '.' && safeName !== '..') {
+        targetPath = join(USER_WALLPAPERS_DIR, safeName);
+      }
+    } else if (presetOverride) {
+      const preset = listPresets().find((p) => p.id === presetOverride);
+      if (preset) {
+        targetPath = effectiveMotion === 'static' ? preset.staticPath : preset.dynamicPath;
+      }
+    } else {
+      const asset = resolveActiveWallpaperAsset({ ...cfg, motionMode: effectiveMotion });
+      targetPath = asset.path;
+    }
+
+    if (!targetPath || !existsSync(targetPath)) {
+      return new Response('Not found', { status: 404, contentType: 'text/plain; charset=utf-8' });
+    }
+    let st;
+    try {
+      st = statSync(targetPath);
+      if (!st.isFile()) {
+        return new Response('Not found', { status: 404, contentType: 'text/plain; charset=utf-8' });
+      }
+    } catch {
+      return new Response('Not found', { status: 404, contentType: 'text/plain; charset=utf-8' });
+    }
+
+    const ext = extname(targetPath).toLowerCase();
+    const mime = MIME_BY_EXT[ext] || 'application/octet-stream';
+    const cacheHeaders = { 'Cache-Control': 'private, max-age=3600' };
+
+    if (ext === '.svg') {
+      let text = readFileSync(targetPath, 'utf8');
+      const svgFit = String(data?.fit || cfg.wallpaperFit || 'cover');
+      if (svgFit !== 'cover') text = adjustSvgFit(text, svgFit);
+      if (effectiveMotion === 'static') text = freezeSvgAnimations(text);
+      return new Response(Buffer.from(text, 'utf8'), { contentType: mime, headers: cacheHeaders });
+    }
+
+    if (st.size > MAX_SIDECAR_MEDIA_BYTES) {
+      return new Response(VIDEO_PLACEHOLDER_SVG, {
+        contentType: 'image/svg+xml; charset=utf-8',
+        headers: cacheHeaders,
+      });
+    }
+
+    return new Response(readFileSync(targetPath), {
+      contentType: mime,
+      headers: cacheHeaders,
+    });
+  },
+  'GET'
+);
+
+app.api(
   '/api/state',
   async () => {
-    const config = loadConfig();
     const launcher = await inspectLauncherStatus();
-    return jsonResp({
-      ok: true,
-      config,
-      asset: resolveActiveWallpaperAsset(config),
-      launcher,
-      themes: getThemesForConfig(config),
-      presets: listPresets().map((p) => ({
-        id: p.id,
-        label: p.label,
-        group: p.group,
-        supportsDynamic: p.supportsDynamic,
-      })),
-      userWallpapers: listUserWallpapers(),
-    });
+    return jsonResp(buildSettingsState({ launcher }));
   },
   'GET'
 );
@@ -125,58 +186,30 @@ app.api(
 app.api(
   '/api/config',
   async (data) => {
-    const body = data && typeof data === 'object' ? { ...data } : {};
-    if (typeof body.customWallpaperPath === 'string' && body.customWallpaperPath.trim()) {
-      const expanded = expandUserPath(body.customWallpaperPath);
-      const ext = extname(expanded).toLowerCase();
-      if (!existsSync(expanded)) {
-        return jsonResp({ ok: false, error: `文件不存在：${expanded}` }, 400);
-      }
-      if (!ALL_WALLPAPER_EXTENSIONS.has(ext)) {
-        return jsonResp({ ok: false, error: `不支持的格式：${ext}` }, 400);
-      }
-      body.customWallpaperPath = expanded;
+    try {
+      return jsonResp(applyConfigPatch(data));
+    } catch (err) {
+      return jsonResp({ ok: false, error: err?.message || '保存失败' }, err?.statusCode || 400);
     }
-    const savedCfg = saveConfig(body);
-    const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: true });
-    return jsonResp({
-      ok: true,
-      config: next,
-      asset: resolveActiveWallpaperAsset(next),
-      themes,
-      userWallpapers: listUserWallpapers(),
-    });
   },
   'POST'
 );
 
 app.api(
   '/api/reset',
-  async () => {
-    const next = saveConfig({}, { replace: true });
-    return jsonResp({ ok: true, config: next, asset: resolveActiveWallpaperAsset(next) });
-  },
+  async () => jsonResp(resetSettingsConfig()),
   'POST'
 );
 
 app.api(
   '/api/pick-file',
   async () => {
-    const picked = await pickLocalFile();
-    if (!picked) return jsonResp({ ok: true, cancelled: true, path: '' });
-    const ext = extname(picked).toLowerCase();
-    if (!ALL_WALLPAPER_EXTENSIONS.has(ext)) {
-      return jsonResp({ ok: false, error: `不支持的格式：${ext}` }, 400);
+    try {
+      const picked = await pickLocalFile();
+      return jsonResp(applyPickedWallpaperPath(picked));
+    } catch (err) {
+      return jsonResp({ ok: false, error: err?.message || '选择文件失败' }, err?.statusCode || 400);
     }
-    const next = saveConfig({ wallpaperMode: 'custom', customWallpaperPath: picked });
-    return jsonResp({
-      ok: true,
-      cancelled: false,
-      path: picked,
-      kind: detectMediaKind(picked),
-      config: next,
-      asset: resolveActiveWallpaperAsset(next),
-    });
   },
   'POST'
 );
@@ -185,32 +218,21 @@ app.api(
   '/api/upload',
   async (data) => {
     try {
-      const filename = String(data?.filename || 'wallpaper.png');
-      const b64 = String(data?.dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
-      const saved = saveUserWallpaperFile(filename, Buffer.from(b64, 'base64'));
-      const next = saveConfig({ wallpaperMode: 'custom', customWallpaperPath: saved.path });
-      return jsonResp({
-        ok: true,
-        saved,
-        config: next,
-        asset: resolveActiveWallpaperAsset(next),
-        userWallpapers: listUserWallpapers(),
-      });
+      return jsonResp(applyBase64Upload(data));
     } catch (err) {
-      return jsonResp({ ok: false, error: err?.message || '上传失败' }, 400);
+      return jsonResp({ ok: false, error: err?.message || '上传失败' }, err?.statusCode || 400);
     }
   },
   'POST'
 );
 
-app.api(
-  '/api/user-wallpaper',
-  async (data) => {
-    const name = String(data?.name || '').trim();
-    const deleted = deleteUserWallpaperFile(name);
-    return jsonResp({ ok: true, deleted, userWallpapers: listUserWallpapers() });
-  },
-  'POST'
-);
+const handleDeleteUserWallpaper = async (data) => {
+  const name = String(data?.name || '').trim();
+  const deleted = deleteUserWallpaperFile(name);
+  return jsonResp({ ok: true, deleted, userWallpapers: listUserWallpapers() });
+};
+
+app.api('/api/user-wallpaper', handleDeleteUserWallpaper, 'DELETE');
+app.api('/api/user-wallpaper', handleDeleteUserWallpaper, 'POST');
 
 app.run();

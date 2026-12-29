@@ -50,7 +50,7 @@ const FULL_BLEED_COMPOSITION = {
   wallpaperOffsetY: 0,
 };
 
-export function applyConfigPatch(rawBody) {
+export function applyConfigPatch(rawBody, { skipThemeDiskWrite = false } = {}) {
   const prevCfg = loadConfig();
   const body = rawBody && typeof rawBody === 'object' ? { ...rawBody } : {};
   const targetMode = body.targetMode === 'light' ? 'light' : 'dark';
@@ -114,6 +114,8 @@ export function applyConfigPatch(rawBody) {
         targetMode: savedCfg.shareWallpaperAcrossModes ? '' : targetMode,
         clientWillExtract,
         clearUnverifiedTone: wallpaperChanged,
+        deferDiskWrite: true,
+        skipDiskWrite: skipThemeDiskWrite,
       })
     : { config: savedCfg, themes: getThemesForConfig(savedCfg) };
 
@@ -128,9 +130,13 @@ export function applyConfigPatch(rawBody) {
   };
 }
 
-export function resetSettingsConfig() {
+export function resetSettingsConfig({ skipThemeDiskWrite = false } = {}) {
   const savedCfg = saveConfig({}, { replace: true });
-  const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, { tryExtractSvg: true });
+  const { config: next, themes } = syncAdaptiveThemesFromConfig(savedCfg, {
+    tryExtractSvg: true,
+    deferDiskWrite: true,
+    skipDiskWrite: skipThemeDiskWrite,
+  });
   const assets = resolveActiveWallpaperAssets(next);
   return {
     ok: true,
@@ -142,7 +148,7 @@ export function resetSettingsConfig() {
   };
 }
 
-export function applySavedWallpaperAsset(saved, { targetMode = 'dark' } = {}) {
+export function applySavedWallpaperAsset(saved, { targetMode = 'dark', skipThemeDiskWrite = false } = {}) {
   const mode = targetMode === 'light' ? 'light' : 'dark';
   const autoDynamic = mediaFileSupportsMotion(saved.path);
   const savedCfg = saveConfig(
@@ -159,6 +165,8 @@ export function applySavedWallpaperAsset(saved, { targetMode = 'dark' } = {}) {
     tryExtractSvg: true,
     targetMode: savedCfg.shareWallpaperAcrossModes ? '' : mode,
     clearUnverifiedTone: true,
+    deferDiskWrite: true,
+    skipDiskWrite: skipThemeDiskWrite,
   });
   const assets = resolveActiveWallpaperAssets(next);
   return {
@@ -175,13 +183,13 @@ export function applySavedWallpaperAsset(saved, { targetMode = 'dark' } = {}) {
   };
 }
 
-export function applyBase64Upload({ filename = 'wallpaper.png', dataBase64 = '', targetMode = 'dark' } = {}) {
+export function applyBase64Upload({ filename = 'wallpaper.png', dataBase64 = '', targetMode = 'dark', skipThemeDiskWrite = false } = {}) {
   const b64 = String(dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
   const saved = saveUserWallpaperFile(String(filename || 'wallpaper.png'), Buffer.from(b64, 'base64'));
-  return applySavedWallpaperAsset(saved, { targetMode });
+  return applySavedWallpaperAsset(saved, { targetMode, skipThemeDiskWrite });
 }
 
-export function applyPickedWallpaperPath(picked, { targetMode = 'dark' } = {}) {
+export function applyPickedWallpaperPath(picked, { targetMode = 'dark', skipThemeDiskWrite = false } = {}) {
   if (!picked) {
     return { ok: true, cancelled: true, path: '' };
   }
@@ -208,6 +216,8 @@ export function applyPickedWallpaperPath(picked, { targetMode = 'dark' } = {}) {
     tryExtractSvg: true,
     targetMode: savedCfg.shareWallpaperAcrossModes ? '' : mode,
     clearUnverifiedTone: true,
+    deferDiskWrite: true,
+    skipDiskWrite: skipThemeDiskWrite,
   });
   const assets = resolveActiveWallpaperAssets(next);
   return {

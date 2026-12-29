@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, watch, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, watch, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -6,10 +6,12 @@ import { startBridgeServer } from './bridge-server.mjs';
 import { evaluateOnTarget } from './cdp-client.mjs';
 import { discoverAntigravityTargets } from './cdp-targets.mjs';
 import {
+  flushPendingThemeWrites,
   getThemesForConfig,
   listUserWallpapers,
   loadConfig,
   resolveActiveWallpaperAssets,
+  stageAdaptiveThemePair,
   syncAdaptiveThemesFromConfig,
 } from './config-store.mjs';
 import { buildPublicPresets } from './settings-actions.mjs';
@@ -59,6 +61,51 @@ function removeOwnLease(leasePath) {
     const cur = readLease(leasePath);
     if (cur && Number(cur.pid) === process.pid) {
       unlinkSync(leasePath);
+    }
+  } catch {
+    // 忽略清理失败
+  }
+}
+
+function resolveLockPath(leasePath) {
+  return `${leasePath}.lock`;
+}
+
+function readLock(lockPath) {
+  try {
+    if (!existsSync(lockPath)) return null;
+    const parsed = JSON.parse(readFileSync(lockPath, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function tryAcquireLockExclusive(lockPath, data) {
+  let fd = -1;
+  try {
+    fd = openSync(lockPath, 'wx', 0o600);
+    writeFileSync(fd, JSON.stringify(data), 'utf8');
+    return true;
+  } catch (err) {
+    if (err?.code === 'EEXIST') return false;
+    throw err;
+  } finally {
+    if (fd >= 0) {
+      try {
+        closeSync(fd);
+      } catch {
+        // 忽略关闭异常
+      }
+    }
+  }
+}
+
+function removeOwnLock(lockPath) {
+  try {
+    const cur = readLock(lockPath);
+    if (cur && Number(cur.pid) === process.pid) {
+      unlinkSync(lockPath);
     }
   } catch {
     // 忽略清理失败
@@ -126,30 +173,97 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
   }
 
   const isSupervised = process.env.AGY_GWT_SUPERVISED === '1';
-  const prevLease = readLease(leasePath);
-  const prevAlive =
-    Boolean(prevLease) &&
-    Number(prevLease.pid) !== process.pid &&
-    Date.now() - Number(prevLease.updatedAtMs || 0) < LEASE_TTL_MS &&
-    isPidAlive(prevLease.pid);
+  const supervisorRole = String(process.env.AGY_GWT_SUPERVISOR_ROLE || '').trim();
+  const lockPath = resolveLockPath(leasePath);
+  let prevLease = readLease(leasePath);
 
-  if (!once && prevAlive) {
-    if (isSupervised && !prevLease.supervised) {
-      const yielded = await requestBridgeYield(prevLease.bridgePort, prevLease.bridgeToken);
-      let exited = yielded ? await waitForPidExit(prevLease.pid, 1200) : false;
-      if (!exited) {
-        try {
-          process.kill(Number(prevLease.pid), 'SIGTERM');
-          exited = await waitForPidExit(prevLease.pid, 1200);
-        } catch {
-          exited = !isPidAlive(prevLease.pid);
+  if (!once) {
+    const lockPayload = {
+      pid: process.pid,
+      supervised: isSupervised,
+      role: supervisorRole,
+      startedAtMs: Date.now(),
+    };
+    let acquired = false;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        if (tryAcquireLockExclusive(lockPath, lockPayload)) {
+          acquired = true;
+          break;
         }
+      } catch {
+        break;
       }
-      if (!exited) {
+      const holder = readLock(lockPath);
+      const curLease = readLease(leasePath);
+      prevLease = curLease || prevLease;
+      const holderPid = Number(holder?.pid || 0);
+      const holderAlive = holderPid > 0 && holderPid !== process.pid && isPidAlive(holderPid);
+      if (holderAlive) {
+        if (isSupervised && !holder?.supervised) {
+          const yielded =
+            curLease && Number(curLease.pid) === holderPid
+              ? await requestBridgeYield(curLease.bridgePort, curLease.bridgeToken)
+              : false;
+          let exited = yielded ? await waitForPidExit(holderPid, 1200) : false;
+          if (!exited) {
+            try {
+              process.kill(holderPid, 'SIGTERM');
+              exited = await waitForPidExit(holderPid, 1200);
+            } catch {
+              exited = !isPidAlive(holderPid);
+            }
+          }
+          if (!exited) {
+            process.exit(STANDBY_EXIT_CODE);
+          }
+          try {
+            unlinkSync(lockPath);
+          } catch {
+            // 忽略并发清理
+          }
+          continue;
+        }
         process.exit(STANDBY_EXIT_CODE);
       }
-    } else {
+      // 锁文件持有进程已退出或内容损坏，清理后重试抢锁
+      try {
+        unlinkSync(lockPath);
+      } catch {
+        // 忽略并发清理
+      }
+    }
+    if (!acquired) {
       process.exit(STANDBY_EXIT_CODE);
+    }
+
+    // 兼容无锁文件的旧版遗留进程租约接管
+    prevLease = readLease(leasePath);
+    const prevAlive =
+      Boolean(prevLease) &&
+      Number(prevLease.pid) !== process.pid &&
+      Date.now() - Number(prevLease.updatedAtMs || 0) < LEASE_TTL_MS &&
+      isPidAlive(prevLease.pid);
+    if (prevAlive) {
+      if (isSupervised && !prevLease.supervised) {
+        const yielded = await requestBridgeYield(prevLease.bridgePort, prevLease.bridgeToken);
+        let exited = yielded ? await waitForPidExit(prevLease.pid, 1200) : false;
+        if (!exited) {
+          try {
+            process.kill(Number(prevLease.pid), 'SIGTERM');
+            exited = await waitForPidExit(prevLease.pid, 1200);
+          } catch {
+            exited = !isPidAlive(prevLease.pid);
+          }
+        }
+        if (!exited) {
+          removeOwnLock(lockPath);
+          process.exit(STANDBY_EXIT_CODE);
+        }
+      } else {
+        removeOwnLock(lockPath);
+        process.exit(STANDBY_EXIT_CODE);
+      }
     }
   }
 
@@ -175,7 +289,7 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
       preferredPort: Number(prevLease?.bridgePort || 0),
       token: String(prevLease?.bridgeToken || ''),
       onConfigChanged: () => {
-        void triggerSync(true);
+        void triggerSync(false);
       },
       onYield: () => {
         setTimeout(() => void shutdown({ dispose: false }), 20);
@@ -208,17 +322,43 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
 
   syncAdaptiveThemesFromConfig(loadConfig());
 
+  function hasLostOwnership() {
+    if (once) return false;
+    const lockHolder = readLock(lockPath);
+    if (lockHolder && Number(lockHolder.pid) !== process.pid && isPidAlive(lockHolder.pid)) {
+      return true;
+    }
+    const curLease = readLease(leasePath);
+    if (
+      curLease &&
+      Number(curLease.pid) !== process.pid &&
+      Date.now() - Number(curLease.updatedAtMs || 0) < LEASE_TTL_MS &&
+      isPidAlive(curLease.pid)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   function refreshLease() {
-    if (once) return;
+    if (once) return true;
+    if (hasLostOwnership()) {
+      void shutdown({ dispose: false, exitCode: STANDBY_EXIT_CODE });
+      return false;
+    }
     writeLease(leasePath, {
       pid: process.pid,
       supervised: isSupervised,
+      role: supervisorRole,
       bridgePort: bridge.port,
       bridgeToken: bridge.token,
       bundleVersion: BUNDLE_VERSION,
       updatedAtMs: Date.now(),
     });
+    return true;
   }
+
+  refreshLease();
 
   async function syncTargets(forcePush = false) {
     if (shuttingDown) return lastStatus;
@@ -228,8 +368,12 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
     }
     syncInFlight = true;
     try {
-      refreshLease();
+      if (!refreshLease()) return lastStatus;
       const discovery = await discoverAntigravityTargets();
+      if (shuttingDown || hasLostOwnership()) {
+        if (!shuttingDown) void shutdown({ dispose: false, exitCode: STANDBY_EXIT_CODE });
+        return lastStatus;
+      }
       const payload = buildPayload();
       const probeExpr = `(() => {
         const isHostApp = Boolean(
@@ -258,10 +402,7 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
             continue;
           }
           liveWsSet.add(target.wsUrl);
-          const needsInject =
-            snap.alive !== true ||
-            snap.version !== BUNDLE_VERSION ||
-            Number(snap.bridgePort || 0) !== bridge.port;
+          const needsInject = snap.alive !== true || snap.version !== BUNDLE_VERSION;
 
           if (needsInject) {
             const injectExpr = buildInjectionExpression(payload);
@@ -273,7 +414,11 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
           } else {
             injectedWsUrls.add(target.wsUrl);
             injectedCount += 1;
-            if (forcePush || Number(snap.updatedAt || 0) !== Number(payload.config.updatedAt || 0)) {
+            if (
+              forcePush ||
+              Number(snap.bridgePort || 0) !== bridge.port ||
+              Number(snap.updatedAt || 0) !== Number(payload.config.updatedAt || 0)
+            ) {
               await evaluateOnTarget(target.wsUrl, buildPushStateExpression(payload), 3000);
             }
           }
@@ -307,7 +452,7 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
     return syncTargets(forcePush);
   }
 
-  async function shutdown({ dispose = true } = {}) {
+  async function shutdown({ dispose = true, exitCode = 0 } = {}) {
     if (shuttingDown) return;
     shuttingDown = true;
     if (syncTimer) {
@@ -335,11 +480,13 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
       );
     }
 
+    flushPendingThemeWrites();
     removeOwnLease(leasePath);
+    removeOwnLock(lockPath);
     if (bridge) {
       await bridge.close();
     }
-    process.exit(0);
+    process.exit(exitCode);
   }
 
   const startedAtMs = Date.now();
@@ -373,7 +520,8 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
       if (configDebounce) clearTimeout(configDebounce);
       configDebounce = setTimeout(() => {
         configDebounce = null;
-        void triggerSync(true);
+        stageAdaptiveThemePair(getThemesForConfig(loadConfig()));
+        void triggerSync(false);
       }, 60);
     });
   } catch {

@@ -201,7 +201,7 @@ app.api(
   '/api/config',
   async (data) => {
     try {
-      return jsonResp(applyConfigPatch(data));
+      return jsonResp(applyConfigPatch(data, { skipThemeDiskWrite: true }));
     } catch (err) {
       return jsonResp({ ok: false, error: err?.message || '保存失败' }, err?.statusCode || 400);
     }
@@ -211,7 +211,7 @@ app.api(
 
 app.api(
   '/api/reset',
-  async () => jsonResp(resetSettingsConfig()),
+  async () => jsonResp(resetSettingsConfig({ skipThemeDiskWrite: true })),
   'POST'
 );
 
@@ -220,7 +220,7 @@ app.api(
   async (data) => {
     try {
       const picked = await pickLocalFile();
-      return jsonResp(applyPickedWallpaperPath(picked, { targetMode: data?.targetMode }));
+      return jsonResp(applyPickedWallpaperPath(picked, { targetMode: data?.targetMode, skipThemeDiskWrite: true }));
     } catch (err) {
       return jsonResp({ ok: false, error: err?.message || '选择文件失败' }, err?.statusCode || 400);
     }
@@ -232,7 +232,7 @@ app.api(
   '/api/upload',
   async (data) => {
     try {
-      return jsonResp(applyBase64Upload(data));
+      return jsonResp(applyBase64Upload({ ...data, skipThemeDiskWrite: true }));
     } catch (err) {
       return jsonResp({ ok: false, error: err?.message || '上传失败' }, err?.statusCode || 400);
     }

@@ -2,6 +2,19 @@
 
 本文件记录 Glass Wallpaper Theme 的版本演进与关键变更。`v1.0.0` 至 `v2.0.12` 阶段为本地原地开发，在 `v2.0.12` 建立首个 Git 基线并按真实开发记录归档；自 `v2.1.0` 起按提交与标签完整追踪。
 
+## v2.2.6
+
+### 单守护进程原子锁与零闪烁端口同步
+- `daemon.mjs` 引入内核级 `O_CREAT | O_EXCL` 独占锁文件 `${leasePath}.lock`，在绑定桥接端口前完成单实例抢锁；每次同步与刷新租约前校验锁与租约归属，一旦检测到其余活跃守护进程立即静默退让，彻底根除 `sidecar-entry.mjs` 与 `mcp-entry.mjs` 并发拉起双守护进程引发的周期性互踢闪屏。
+- `daemon-supervisor.mjs` 同步识别锁文件与租约文件，`mcp-entry.mjs` 增加 `600ms` 错峰启动，桌面端由 `sidecar-entry.mjs` 优先抢锁、IDE 环境由 `mcp-entry.mjs` 自动接管。
+- `daemon.mjs` 检测到页面已注入同版本脚本且仅桥接端口变化时，改走 `applyState` 原地更新端口与令牌，不再调用 `dispose()` 清空重注，消除桥接重启时的画面闪烁。
+
+### 切图、跟随主题与右侧边栏流畅度优化
+- `color-palette.mjs`、`config-store.mjs`、`settings-actions.mjs`、`sidecar-entry.mjs` 与 `daemon.mjs` 将运行期原生主题文件 `themes/glass-adaptive-*.json` 改为内存暂存并在守护进程退出时统一落盘，启动与 CLI 保持即时同步，消除切换壁纸、预设或跟随主题后宿主文件监听热重载 74 个根样式变量引发的约 85–100ms 掉帧。
+- `page-bundle.mjs` 为静态 SVG 光栅化改用离屏新建 `<img>` 解码后原子替换并匹配实际视口比例，彻底消除切回「跟随主题」时原地修改 `img.src` 导致的白帧闪烁与构图跳动；增加静态光栅化 Blob、SVG 变换结果、动效检测与原生色板缓存，以及 `sessionStorage` 同值写入去重。
+- 右侧边栏背景层 `.agy-gwt-sb-right` 首次展开即按窗口比例一次到位且收起不回缩，避免展开关闭过程中反复触发全高磨砂层宽度重分配；巡检逻辑复用 `ResizeObserver` 测量结果，减少无意义强制回流；`html:has(#agy-gwt-wallpaper-root)` 收窄至 `.agy-inset-shell:has(> #agy-gwt-wallpaper-root)`。
+- 侧栏设置面板 `ui/settings-panel.html` 在玻璃透明模式下关闭卡片重复 `backdrop-filter` 叠加，主题变量写入改用 `requestAnimationFrame` 合并与差分缓存，切换预设和壁纸来源时去除双重整页重建，并在窗口重新聚焦且状态未变时跳过重绘；主窗口 `applyState` 仅在结构变更时执行完整挂载同步，常规参数更新走轻量路径。
+
 ## v2.2.5
 
 ### 极速冷启、挂载自愈与路由同步

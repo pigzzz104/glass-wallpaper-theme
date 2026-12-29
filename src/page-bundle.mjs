@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.2.5';
+export const BUNDLE_VERSION = '2.2.6';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -200,8 +200,8 @@ html[data-agy-gwt-hidden="1"] #agy-gwt-wallpaper-root .agy-gwt-motion-glow {
 }
 
 /* 隐藏原生裁剪壁纸与强对比遮罩，仅在自定义壁纸节点已挂载时生效，避免外壳重建瞬间露白 */
-html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"]:has(#agy-gwt-wallpaper-root) [data-plugin-theme-wallpaper],
-html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"]:has(#agy-gwt-wallpaper-root) [data-strong-contrast-veil] {
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell:has(> #agy-gwt-wallpaper-root) [data-plugin-theme-wallpaper],
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell:has(> #agy-gwt-wallpaper-root) [data-strong-contrast-veil] {
   display: none !important;
 }
 
@@ -339,6 +339,10 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sideb
   -webkit-backdrop-filter: none !important;
   border-left: none !important;
   box-shadow: none !important;
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sidebar="1"] [data-side-panel-body="true"] {
+  contain: style;
 }
 
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sidebar="1"] [data-side-panel-body="true"]::after {
@@ -1539,6 +1543,33 @@ export function buildInjectionExpression(initialPayload) {
     let origReplaceState = null;
     let cachedWallpaperRoot = null;
     let cachedTriggerBtn = null;
+    const htmlVarCache = new Map();
+    const nativeMotionCache = new Map();
+    const transformedSvgCache = new Map();
+    const nativePaletteCache = new Map();
+    const rasterBlobCache = new Map();
+
+    function makeNativeSrcKey(src) {
+      return src.length + ':' + src.slice(-48);
+    }
+
+    function setBoundedCache(map, key, val, maxEntries, onEvict = null) {
+      if (map.has(key)) map.delete(key);
+      map.set(key, val);
+      while (map.size > maxEntries) {
+        const oldestKey = map.keys().next().value;
+        const oldestVal = map.get(oldestKey);
+        map.delete(oldestKey);
+        if (typeof onEvict === 'function') onEvict(oldestVal, oldestKey);
+      }
+    }
+
+    function setHtmlVar(prop, value) {
+      const str = String(value);
+      if (htmlVarCache.get(prop) === str) return;
+      htmlVarCache.set(prop, str);
+      document.documentElement.style.setProperty(prop, str);
+    }
 
     function getHostColorMode() {
       return isLightHost() ? 'light' : 'dark';
@@ -1617,7 +1648,7 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     function writeCachedNativeSrc(mode, src) {
-      if (!src) return;
+      if (!src || state.cachedNativeByMode[mode] === src) return;
       state.cachedNativeByMode[mode] = src;
       try {
         sessionStorage.setItem('agy_gwt_native_wp_' + mode, src);
@@ -1689,12 +1720,19 @@ export function buildInjectionExpression(initialPayload) {
 
     function transformDataSvgUri(dataUri, { freeze = false, fit = 'cover' } = {}) {
       if (typeof dataUri !== 'string' || !dataUri.startsWith('data:image/svg+xml')) return dataUri;
+      const cacheKey = makeNativeSrcKey(dataUri) + ':' + (freeze ? 1 : 0) + ':' + fit;
+      if (transformedSvgCache.has(cacheKey)) {
+        return transformedSvgCache.get(cacheKey);
+      }
       const mayHaveFreezeRule =
         !freeze &&
         (/animation(?::|%3A)(?:\s|%20)*none(?:\s|%20)*!important/i.test(dataUri) ||
           /data-gwt-freeze/i.test(dataUri) ||
           /;base64/i.test(dataUri.slice(0, 64)));
-      if (!freeze && fit === 'cover' && !mayHaveFreezeRule) return dataUri;
+      if (!freeze && fit === 'cover' && !mayHaveFreezeRule) {
+        setBoundedCache(transformedSvgCache, cacheKey, dataUri, 4);
+        return dataUri;
+      }
       try {
         const commaIdx = dataUri.indexOf(',');
         if (commaIdx < 0) return dataUri;
@@ -1727,8 +1765,9 @@ export function buildInjectionExpression(initialPayload) {
             modified = true;
           }
         }
-        if (!modified) return dataUri;
-        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        const result = modified ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) : dataUri;
+        setBoundedCache(transformedSvgCache, cacheKey, result, 4);
+        return result;
       } catch {
         return dataUri;
       }
@@ -1826,12 +1865,11 @@ export function buildInjectionExpression(initialPayload) {
       if (html.getAttribute('data-agy-gwt-mode') !== mode) {
         html.setAttribute('data-agy-gwt-mode', mode);
       }
-      html.style.setProperty('--gwt-wp-backing', mode === 'light' ? '#f4f5f8' : '#14161f');
+      setHtmlVar('--gwt-wp-backing', mode === 'light' ? '#f4f5f8' : '#14161f');
     }
 
     function applyLiquidGlassTokens() {
       const slot = getHostSlot();
-      const html = document.documentElement;
       const isLight = isLightEffective();
       const sp = Math.max(0, Math.min(1, Number(slot.specularIntensity ?? 0.75)));
       const satNorm = Math.max(0, Math.min(1, Number(slot.glassSaturation ?? 0.45)));
@@ -1848,10 +1886,10 @@ export function buildInjectionExpression(initialPayload) {
         return ((eff > 0 ? 'blur(' + eff + 'px)' : '') + extra).trim();
       };
 
-      html.style.setProperty('--gwt-lg-sidebar-backdrop', mkBackdrop(sbBlur, 0, satOnly));
-      html.style.setProperty('--gwt-lg-sticky-backdrop', mkBackdrop(sbBlur, 10, satOnly));
-      html.style.setProperty('--gwt-lg-panel-backdrop', mkBackdrop(sbBlur, 16, boost));
-      html.style.setProperty('--gwt-lg-bubble-backdrop', mkBackdrop(bbBlur, 0, boost));
+      setHtmlVar('--gwt-lg-sidebar-backdrop', mkBackdrop(sbBlur, 0, satOnly));
+      setHtmlVar('--gwt-lg-sticky-backdrop', mkBackdrop(sbBlur, 10, satOnly));
+      setHtmlVar('--gwt-lg-panel-backdrop', mkBackdrop(sbBlur, 16, boost));
+      setHtmlVar('--gwt-lg-bubble-backdrop', mkBackdrop(bbBlur, 0, boost));
 
       if (isLight) {
         const sheen =
@@ -1890,23 +1928,23 @@ export function buildInjectionExpression(initialPayload) {
           '), inset 0 0 12px rgba(255,255,255,' +
           fmtA(0.08 * sp) +
           ')';
-        html.style.setProperty('--gwt-lg-sheen', sheen);
-        html.style.setProperty('--gwt-lg-sheen-soft', sheenSoft);
-        html.style.setProperty('--gwt-lg-sidebar-sheen', 'none');
-        html.style.setProperty('--gwt-lg-rim-soft', rimSoft);
-        html.style.setProperty(
+        setHtmlVar('--gwt-lg-sheen', sheen);
+        setHtmlVar('--gwt-lg-sheen-soft', sheenSoft);
+        setHtmlVar('--gwt-lg-sidebar-sheen', 'none');
+        setHtmlVar('--gwt-lg-rim-soft', rimSoft);
+        setHtmlVar(
           '--gwt-lg-border',
           'color-mix(in oklab, rgba(255,255,255,' + fmtA(0.34 + 0.42 * sp) + ') 72%, var(--glass-border, rgba(15,23,42,0.16)))'
         );
-        html.style.setProperty(
+        setHtmlVar(
           '--gwt-lg-card-shadow',
           rimFull + ', 0 8px 24px -8px rgba(15,23,42,0.11), 0 2px 6px -2px rgba(15,23,42,0.05)'
         );
-        html.style.setProperty(
+        setHtmlVar(
           '--gwt-lg-popover-shadow',
           rimFull + ', 0 14px 36px -8px rgba(15,23,42,0.15), 0 3px 10px -2px rgba(15,23,42,0.07)'
         );
-        html.style.setProperty(
+        setHtmlVar(
           '--gwt-lg-modal-shadow',
           rimFull + ', 0 24px 60px -12px rgba(15,23,42,0.18), 0 4px 14px -4px rgba(15,23,42,0.07)'
         );
@@ -1947,26 +1985,40 @@ export function buildInjectionExpression(initialPayload) {
           '), inset 0 0 14px rgba(255,255,255,' +
           fmtA(0.04 * sp) +
           ')';
-        html.style.setProperty('--gwt-lg-sheen', sheen);
-        html.style.setProperty('--gwt-lg-sheen-soft', sheenSoft);
-        html.style.setProperty('--gwt-lg-sidebar-sheen', 'none');
-        html.style.setProperty('--gwt-lg-rim-soft', rimSoft);
-        html.style.setProperty(
+        setHtmlVar('--gwt-lg-sheen', sheen);
+        setHtmlVar('--gwt-lg-sheen-soft', sheenSoft);
+        setHtmlVar('--gwt-lg-sidebar-sheen', 'none');
+        setHtmlVar('--gwt-lg-rim-soft', rimSoft);
+        setHtmlVar(
           '--gwt-lg-border',
           'color-mix(in oklab, rgba(255,255,255,' + fmtA(0.12 + 0.22 * sp) + ') 62%, var(--glass-border, rgba(255,255,255,0.2)))'
         );
-        html.style.setProperty(
+        setHtmlVar(
           '--gwt-lg-card-shadow',
           rimFull + ', 0 10px 28px -8px rgba(0,0,0,0.32), 0 2px 8px -2px rgba(0,0,0,0.16)'
         );
-        html.style.setProperty(
+        setHtmlVar(
           '--gwt-lg-popover-shadow',
           rimFull + ', 0 16px 40px -8px rgba(0,0,0,0.42), 0 3px 10px -2px rgba(0,0,0,0.22)'
         );
-        html.style.setProperty(
+        setHtmlVar(
           '--gwt-lg-modal-shadow',
           rimFull + ', 0 26px 68px -12px rgba(0,0,0,0.5), 0 6px 18px -4px rgba(0,0,0,0.26)'
         );
+      }
+    }
+
+    function setHtmlAttr(name, value) {
+      const html = document.documentElement;
+      if (html.getAttribute(name) !== value) {
+        html.setAttribute(name, value);
+      }
+    }
+
+    function removeHtmlAttr(name) {
+      const html = document.documentElement;
+      if (html.hasAttribute(name)) {
+        html.removeAttribute(name);
       }
     }
 
@@ -1974,48 +2026,48 @@ export function buildInjectionExpression(initialPayload) {
       const cfg = state.config || {};
       const html = document.documentElement;
       if (!cfg.enabled) {
-        html.removeAttribute('data-agy-gwt-active');
-        html.removeAttribute('data-agy-gwt-mode');
-        html.removeAttribute('data-agy-gwt-hidden');
-        html.removeAttribute('data-agy-gwt-has-wallpaper');
-        html.removeAttribute('data-agy-gwt-sidebar');
-        html.removeAttribute('data-agy-gwt-assistant-bubble');
-        html.removeAttribute('data-agy-gwt-sync-user-bubble');
+        removeHtmlAttr('data-agy-gwt-active');
+        removeHtmlAttr('data-agy-gwt-mode');
+        removeHtmlAttr('data-agy-gwt-hidden');
+        removeHtmlAttr('data-agy-gwt-has-wallpaper');
+        removeHtmlAttr('data-agy-gwt-sidebar');
+        removeHtmlAttr('data-agy-gwt-assistant-bubble');
+        removeHtmlAttr('data-agy-gwt-sync-user-bubble');
         return;
       }
 
-      html.setAttribute('data-agy-gwt-active', '1');
+      setHtmlAttr('data-agy-gwt-active', '1');
       syncHostColorMode();
       const slot = getHostSlot();
-      if (slot.extendSidebar !== false) html.setAttribute('data-agy-gwt-sidebar', '1');
-      else html.removeAttribute('data-agy-gwt-sidebar');
+      if (slot.extendSidebar !== false) setHtmlAttr('data-agy-gwt-sidebar', '1');
+      else removeHtmlAttr('data-agy-gwt-sidebar');
 
-      if (slot.assistantBubbleEnabled !== false) html.setAttribute('data-agy-gwt-assistant-bubble', '1');
-      else html.removeAttribute('data-agy-gwt-assistant-bubble');
+      if (slot.assistantBubbleEnabled !== false) setHtmlAttr('data-agy-gwt-assistant-bubble', '1');
+      else removeHtmlAttr('data-agy-gwt-assistant-bubble');
 
-      if (slot.syncUserBubble !== false) html.setAttribute('data-agy-gwt-sync-user-bubble', '1');
-      else html.removeAttribute('data-agy-gwt-sync-user-bubble');
+      if (slot.syncUserBubble !== false) setHtmlAttr('data-agy-gwt-sync-user-bubble', '1');
+      else removeHtmlAttr('data-agy-gwt-sync-user-bubble');
 
       const blurPx = Number(slot.wallpaperBlur || 0);
       const userScale = Number(slot.wallpaperScale ?? 1);
       const effectiveScale = Math.round(userScale * (blurPx > 0 ? 1.05 : 1) * 1000) / 1000;
       const sbBlur = Number(slot.sidebarBlur ?? 6);
       const bbBlur = Number(slot.bubbleBlur ?? 8);
-      html.style.setProperty('--gwt-wp-opacity', String(slot.wallpaperOpacity ?? 0.85));
-      html.style.setProperty('--gwt-wp-blur', blurPx + 'px');
-      html.style.setProperty('--gwt-wp-filter', blurPx > 0 ? 'blur(' + blurPx + 'px)' : 'none');
-      html.style.setProperty('--gwt-wp-scale', String(effectiveScale));
-      html.style.setProperty('--gwt-wp-tx', Number(slot.wallpaperOffsetX || 0) + '%');
-      html.style.setProperty('--gwt-wp-ty', Number(slot.wallpaperOffsetY || 0) + '%');
-      html.style.setProperty('--gwt-wp-dim-pct', Math.round((slot.wallpaperDim ?? 0.14) * 100) + '%');
-      html.style.setProperty('--gwt-wp-fit', slot.wallpaperFit || 'cover');
-      html.style.setProperty('--gwt-sidebar-tint-pct', Math.round((slot.sidebarOpacity ?? 0.22) * 100) + '%');
-      html.style.setProperty('--gwt-sidebar-blur', sbBlur + 'px');
-      html.style.setProperty('--gwt-sidebar-backdrop', sbBlur > 0 ? 'blur(' + sbBlur + 'px)' : 'none');
-      html.style.setProperty('--gwt-bubble-opacity-pct', Math.round((slot.bubbleOpacity ?? 0.56) * 100) + '%');
-      html.style.setProperty('--gwt-bubble-blur', bbBlur + 'px');
-      html.style.setProperty('--gwt-bubble-backdrop', bbBlur > 0 ? 'blur(' + bbBlur + 'px)' : 'none');
-      html.style.setProperty('--gwt-bubble-radius', Number(slot.bubbleRadius ?? 20) + 'px');
+      setHtmlVar('--gwt-wp-opacity', String(slot.wallpaperOpacity ?? 0.85));
+      setHtmlVar('--gwt-wp-blur', blurPx + 'px');
+      setHtmlVar('--gwt-wp-filter', blurPx > 0 ? 'blur(' + blurPx + 'px)' : 'none');
+      setHtmlVar('--gwt-wp-scale', String(effectiveScale));
+      setHtmlVar('--gwt-wp-tx', Number(slot.wallpaperOffsetX || 0) + '%');
+      setHtmlVar('--gwt-wp-ty', Number(slot.wallpaperOffsetY || 0) + '%');
+      setHtmlVar('--gwt-wp-dim-pct', Math.round((slot.wallpaperDim ?? 0.14) * 100) + '%');
+      setHtmlVar('--gwt-wp-fit', slot.wallpaperFit || 'cover');
+      setHtmlVar('--gwt-sidebar-tint-pct', Math.round((slot.sidebarOpacity ?? 0.22) * 100) + '%');
+      setHtmlVar('--gwt-sidebar-blur', sbBlur + 'px');
+      setHtmlVar('--gwt-sidebar-backdrop', sbBlur > 0 ? 'blur(' + sbBlur + 'px)' : 'none');
+      setHtmlVar('--gwt-bubble-opacity-pct', Math.round((slot.bubbleOpacity ?? 0.56) * 100) + '%');
+      setHtmlVar('--gwt-bubble-blur', bbBlur + 'px');
+      setHtmlVar('--gwt-bubble-backdrop', bbBlur > 0 ? 'blur(' + bbBlur + 'px)' : 'none');
+      setHtmlVar('--gwt-bubble-radius', Number(slot.bubbleRadius ?? 20) + 'px');
 
       applyLiquidGlassTokens();
       applyAdaptivePaletteCss();
@@ -2196,6 +2248,15 @@ export function buildInjectionExpression(initialPayload) {
       const hasTone =
         targetSlot?.extractedPalette?.tone === 'dark' ||
         targetSlot?.extractedPalette?.tone === 'light';
+      if (
+        !force &&
+        targetSlot?.wallpaperMode === 'preset' &&
+        hasTone &&
+        persistedKey === 'preset:' + targetMode + ':' + targetSlot.presetId
+      ) {
+        state.lastExtractedKeyByMode[targetMode] = sourceKey;
+        return;
+      }
       if (!force && hasTone && (state.lastExtractedKeyByMode[targetMode] === sourceKey || persistedKey === sourceKey)) {
         state.lastExtractedKeyByMode[targetMode] = sourceKey;
         return;
@@ -2277,6 +2338,9 @@ export function buildInjectionExpression(initialPayload) {
 
         const reqKey = sourceKey;
         state.lastExtractedKeyByMode[targetMode] = reqKey;
+        if (reqKey.startsWith('img:native:')) {
+          setBoundedCache(nativePaletteCache, reqKey, { primary, secondary, base, swatches, tone }, 6);
+        }
         const prevPal = targetSlot?.extractedPalette || {};
         const prevSwatches = Array.isArray(prevPal.swatches) ? prevPal.swatches.join(',') : '';
         const visualUnchanged =
@@ -2284,12 +2348,11 @@ export function buildInjectionExpression(initialPayload) {
           (prevPal.secondary || '') === secondary &&
           prevPal.tone === tone &&
           prevSwatches === swatches.join(',');
+        const prevEffectiveMode = getEffectiveColorMode();
         applyLocalPatch({ extractedPalette: { primary, secondary, base, swatches, sourceKey: reqKey, tone } }, targetMode);
-        if (!visualUnchanged) {
+        if (getEffectiveColorMode() !== prevEffectiveMode) {
           syncHostColorMode();
           applyLiquidGlassTokens();
-          applyAdaptivePaletteCss();
-          if (state.panelOpen && !state.isDragging) renderPanel();
         }
         void apiFetch('/api/palette', {
           method: 'POST',
@@ -2313,11 +2376,21 @@ export function buildInjectionExpression(initialPayload) {
       }
     }
 
-    function revokeRasterBlobUrl() {
+    function clearRasterBlobCache() {
+      for (const url of rasterBlobCache.values()) {
+        try { URL.revokeObjectURL(url); } catch {}
+      }
+      rasterBlobCache.clear();
       if (state.rasterBlobUrl) {
         try { URL.revokeObjectURL(state.rasterBlobUrl); } catch {}
         state.rasterBlobUrl = '';
       }
+    }
+
+    function getRasterCacheKey(mediaKey) {
+      const vw = Math.max(window.innerWidth || 1440, 1280);
+      const vh = Math.max(window.innerHeight || 900, 800);
+      return mediaKey + ':' + vw + 'x' + vh;
     }
 
     function rasterizeStaticImageToBlobUrl(imgEl, expectedMediaKey) {
@@ -2330,7 +2403,17 @@ export function buildInjectionExpression(initialPayload) {
         const maxH = Math.min(Math.round(vh * dpr), 1440);
         let tw = imgEl.naturalWidth || 0;
         let th = imgEl.naturalHeight || 0;
-        if (isSvg || tw < 640 || th < 360) {
+        if (isSvg) {
+          const elemW = imgEl.clientWidth > 0 ? imgEl.clientWidth : vw;
+          const elemH = imgEl.clientHeight > 0 ? imgEl.clientHeight : vh;
+          const aspect = elemW > 0 && elemH > 0 ? elemW / elemH : vw / vh;
+          tw = Math.min(Math.round(elemW * dpr), maxW);
+          th = Math.max(1, Math.round(tw / aspect));
+          if (th > maxH) {
+            th = maxH;
+            tw = Math.max(1, Math.round(th * aspect));
+          }
+        } else if (tw < 640 || th < 360) {
           const aspect = tw > 0 && th > 0 ? tw / th : vw / vh;
           tw = maxW;
           th = Math.max(1, Math.round(tw / aspect));
@@ -2342,6 +2425,7 @@ export function buildInjectionExpression(initialPayload) {
           th = Math.max(1, Math.round((th * maxW) / tw));
           tw = maxW;
         }
+        const cacheKey = getRasterCacheKey(expectedMediaKey);
         const canvas = document.createElement('canvas');
         canvas.width = tw;
         canvas.height = th;
@@ -2354,10 +2438,49 @@ export function buildInjectionExpression(initialPayload) {
             canvas.height = 0;
             if (!blob || state.disposed || state.lastMediaKey !== expectedMediaKey || !imgEl.isConnected) return;
             const nextUrl = URL.createObjectURL(blob);
-            revokeRasterBlobUrl();
-            state.rasterBlobUrl = nextUrl;
-            imgEl.dataset.gwtRasterized = '1';
-            imgEl.src = nextUrl;
+            const nextImg = document.createElement('img');
+            nextImg.className = 'agy-gwt-media';
+            nextImg.dataset.gwtMediaKey = expectedMediaKey;
+            nextImg.dataset.gwtRasterized = '1';
+            nextImg.alt = '';
+            nextImg.decoding = 'async';
+            const swapIn = () => {
+              if (state.disposed || state.lastMediaKey !== expectedMediaKey || !imgEl.isConnected) {
+                try { URL.revokeObjectURL(nextUrl); } catch {}
+                return;
+              }
+              const liveWrap = document.querySelector('#' + WP_ROOT_ID + ' .agy-gwt-media-wrap');
+              if (!liveWrap || !liveWrap.isConnected) {
+                try { URL.revokeObjectURL(nextUrl); } catch {}
+                return;
+              }
+              setBoundedCache(rasterBlobCache, cacheKey, nextUrl, 3, (evictedUrl) => {
+                if (evictedUrl && evictedUrl !== nextUrl) {
+                  try { URL.revokeObjectURL(evictedUrl); } catch {}
+                }
+              });
+              state.rasterBlobUrl = nextUrl;
+              liveWrap.replaceChildren(nextImg);
+            };
+            nextImg.addEventListener(
+              'error',
+              () => {
+                try { URL.revokeObjectURL(nextUrl); } catch {}
+              },
+              { once: true }
+            );
+            nextImg.addEventListener(
+              'load',
+              () => {
+                if (typeof nextImg.decode === 'function') {
+                  nextImg.decode().then(swapIn, swapIn);
+                } else {
+                  swapIn();
+                }
+              },
+              { once: true }
+            );
+            nextImg.src = nextUrl;
           },
           'image/webp',
           0.92
@@ -2400,13 +2523,16 @@ export function buildInjectionExpression(initialPayload) {
         const nativeSrc = liveNativeSrc || readCachedNativeSrc(hostMode);
         if (nativeSrc) {
           mediaType = 'image';
-          contentKey = 'native:' + hostMode + ':' + nativeSrc.length + ':' + nativeSrc.slice(-48);
+          contentKey = 'native:' + hostMode + ':' + makeNativeSrcKey(nativeSrc);
           mediaKey = contentKey + ':' + slot.motionMode + ':' + (slot.wallpaperFit || 'cover');
           if (state.lastMediaKey !== mediaKey || !wrap.firstElementChild) {
-            src = transformDataSvgUri(nativeSrc, {
-              freeze: slot.motionMode === 'static',
-              fit: slot.wallpaperFit || 'cover',
-            });
+            const cachedRaster = slot.motionMode === 'static' ? rasterBlobCache.get(getRasterCacheKey(mediaKey)) : '';
+            src =
+              cachedRaster ||
+              transformDataSvgUri(nativeSrc, {
+                freeze: slot.motionMode === 'static',
+                fit: slot.wallpaperFit || 'cover',
+              });
           }
         } else {
           mediaType = 'image';
@@ -2447,7 +2573,7 @@ export function buildInjectionExpression(initialPayload) {
         src = apiUrl('/api/wallpaper', wpQuery);
       }
 
-      html.setAttribute('data-agy-gwt-has-wallpaper', '1');
+      setHtmlAttr('data-agy-gwt-has-wallpaper', '1');
 
       const existingGlow = root.querySelector('.agy-gwt-motion-glow');
       const useGpuGlow =
@@ -2559,6 +2685,7 @@ export function buildInjectionExpression(initialPayload) {
         return;
       }
 
+      const cachedBlobHit = slot.motionMode === 'static' && src.startsWith('blob:');
       const img = document.createElement('img');
       img.className = 'agy-gwt-media';
       img.dataset.gwtMediaKey = mediaKey;
@@ -2568,6 +2695,7 @@ export function buildInjectionExpression(initialPayload) {
       const extractKey = 'img:' + contentKey;
       const expectedKey = mediaKey;
       const shouldRasterize =
+        !cachedBlobHit &&
         slot.motionMode === 'static' &&
         (mediaType === 'animated-image' || src.startsWith('data:image/svg+xml'));
       const commitImageToWrap = () => {
@@ -2577,15 +2705,23 @@ export function buildInjectionExpression(initialPayload) {
         if (state.disposed || state.lastMediaKey !== expectedKey) return;
         const liveWrap = document.querySelector('#' + WP_ROOT_ID + ' .agy-gwt-media-wrap') || wrap;
         if (!liveWrap || !liveWrap.isConnected) return;
-        revokeRasterBlobUrl();
+        if (cachedBlobHit) {
+          img.dataset.gwtRasterized = '1';
+        }
         liveWrap.replaceChildren(img);
         const forceEx = state.pendingForceExtract;
         state.pendingForceExtract = false;
-        extractPaletteFromMediaElement(img, extractKey, { force: forceEx, mode: hostMode });
-        const curSlot = getHostSlot();
-        if (shouldRasterize && !state.disposed && curSlot.motionMode === 'static') {
-          rasterizeStaticImageToBlobUrl(img, expectedKey);
-        }
+        const scheduleExtractAndRaster = () => {
+          if (state.disposed || state.lastMediaKey !== expectedKey || !img.isConnected) return;
+          extractPaletteFromMediaElement(img, extractKey, { force: forceEx, mode: hostMode });
+          const curSlot = getHostSlot();
+          if (shouldRasterize && !state.disposed && curSlot.motionMode === 'static') {
+            rasterizeStaticImageToBlobUrl(img, expectedKey);
+          }
+        };
+        requestAnimationFrame(() => {
+          setTimeout(scheduleExtractAndRaster, 32);
+        });
       };
       img.addEventListener('error', () => {
         if (state.inFlightMediaKey === expectedKey) {
@@ -2594,18 +2730,20 @@ export function buildInjectionExpression(initialPayload) {
         if (state.lastMediaKey === expectedKey) {
           state.lastMediaKey = '';
         }
+        if (cachedBlobHit) {
+          rasterBlobCache.delete(getRasterCacheKey(expectedKey));
+        }
         if (img.isConnected && img.naturalWidth === 0) {
           img.remove();
         }
-      });
+      }, { once: true });
       img.addEventListener('load', () => {
-        if (img.dataset.gwtRasterized === '1') return;
         if (typeof img.decode === 'function') {
           img.decode().then(commitImageToWrap, commitImageToWrap);
         } else {
           commitImageToWrap();
         }
-      });
+      }, { once: true });
       state.lastMediaKey = expectedKey;
       state.inFlightMediaKey = expectedKey;
       if (!wrap.firstElementChild || currentImgBroken) {
@@ -2675,47 +2813,46 @@ export function buildInjectionExpression(initialPayload) {
     let pendingSliderVars = Object.create(null);
 
     function applySingleCssVar(key, val, targetMode = '') {
-      const html = document.documentElement;
       const mode = targetMode === 'light' || targetMode === 'dark' ? targetMode : getEditMode();
       applyLocalPatch({ [key]: val }, mode);
       const affectsLiveSlot = !SLOT_KEY_SET.has(key) || mode === getHostColorMode() || Boolean(state.config?.shareWallpaperAcrossModes);
       if (!affectsLiveSlot) return;
       const hostSlot = getHostSlot();
       if (key === 'wallpaperOpacity') {
-        html.style.setProperty('--gwt-wp-opacity', String(val));
+        setHtmlVar('--gwt-wp-opacity', String(val));
       } else if (key === 'wallpaperDim') {
-        html.style.setProperty('--gwt-wp-dim-pct', Math.round(val * 100) + '%');
+        setHtmlVar('--gwt-wp-dim-pct', Math.round(val * 100) + '%');
       } else if (key === 'wallpaperBlur') {
         const px = Number(val || 0);
         const userScale = Number(hostSlot.wallpaperScale ?? 1);
         const effectiveScale = Math.round(userScale * (px > 0 ? 1.05 : 1) * 1000) / 1000;
-        html.style.setProperty('--gwt-wp-blur', px + 'px');
-        html.style.setProperty('--gwt-wp-filter', px > 0 ? 'blur(' + px + 'px)' : 'none');
-        html.style.setProperty('--gwt-wp-scale', String(effectiveScale));
+        setHtmlVar('--gwt-wp-blur', px + 'px');
+        setHtmlVar('--gwt-wp-filter', px > 0 ? 'blur(' + px + 'px)' : 'none');
+        setHtmlVar('--gwt-wp-scale', String(effectiveScale));
       } else if (key === 'wallpaperScale') {
         const px = Number(hostSlot.wallpaperBlur || 0);
         const effectiveScale = Math.round(Number(val ?? 1) * (px > 0 ? 1.05 : 1) * 1000) / 1000;
-        html.style.setProperty('--gwt-wp-scale', String(effectiveScale));
+        setHtmlVar('--gwt-wp-scale', String(effectiveScale));
       } else if (key === 'wallpaperOffsetX') {
-        html.style.setProperty('--gwt-wp-tx', Number(val || 0) + '%');
+        setHtmlVar('--gwt-wp-tx', Number(val || 0) + '%');
       } else if (key === 'wallpaperOffsetY') {
-        html.style.setProperty('--gwt-wp-ty', Number(val || 0) + '%');
+        setHtmlVar('--gwt-wp-ty', Number(val || 0) + '%');
       } else if (key === 'sidebarOpacity') {
-        html.style.setProperty('--gwt-sidebar-tint-pct', Math.round(val * 100) + '%');
+        setHtmlVar('--gwt-sidebar-tint-pct', Math.round(val * 100) + '%');
       } else if (key === 'sidebarBlur') {
         const px = Number(val || 0);
-        html.style.setProperty('--gwt-sidebar-blur', px + 'px');
-        html.style.setProperty('--gwt-sidebar-backdrop', px > 0 ? 'blur(' + px + 'px)' : 'none');
+        setHtmlVar('--gwt-sidebar-blur', px + 'px');
+        setHtmlVar('--gwt-sidebar-backdrop', px > 0 ? 'blur(' + px + 'px)' : 'none');
         applyLiquidGlassTokens();
       } else if (key === 'bubbleOpacity') {
-        html.style.setProperty('--gwt-bubble-opacity-pct', Math.round(val * 100) + '%');
+        setHtmlVar('--gwt-bubble-opacity-pct', Math.round(val * 100) + '%');
       } else if (key === 'bubbleBlur') {
         const px = Number(val || 0);
-        html.style.setProperty('--gwt-bubble-blur', px + 'px');
-        html.style.setProperty('--gwt-bubble-backdrop', px > 0 ? 'blur(' + px + 'px)' : 'none');
+        setHtmlVar('--gwt-bubble-blur', px + 'px');
+        setHtmlVar('--gwt-bubble-backdrop', px > 0 ? 'blur(' + px + 'px)' : 'none');
         applyLiquidGlassTokens();
       } else if (key === 'bubbleRadius') {
-        html.style.setProperty('--gwt-bubble-radius', Number(val || 20) + 'px');
+        setHtmlVar('--gwt-bubble-radius', Number(val || 20) + 'px');
       } else if (key === 'specularIntensity' || key === 'glassSaturation') {
         applyLiquidGlassTokens();
       }
@@ -2762,7 +2899,7 @@ export function buildInjectionExpression(initialPayload) {
         .catch(() => {});
     }
 
-    function commitPatch(patch, immediate = false, targetMode = '') {
+    function commitPatch(patch, immediate = false, targetMode = '', { deferCssUntilSaved = false } = {}) {
       const mode = targetMode === 'light' || targetMode === 'dark' ? targetMode : getEditMode();
       const deferWallpaperUntilSaved =
         Boolean(patch && typeof patch === 'object' && Object.prototype.hasOwnProperty.call(patch, 'customWallpaperPath'));
@@ -2771,7 +2908,9 @@ export function buildInjectionExpression(initialPayload) {
       applyLocalPatch(patch, mode);
       if (state.config) state.config.updatedAt = state.lastLocalCommitAt;
       state.errorMsg = '';
-      applyCssVars();
+      if (!deferCssUntilSaved) {
+        applyCssVars();
+      }
       if (!deferWallpaperUntilSaved) {
         renderWallpaper();
       }
@@ -2845,6 +2984,10 @@ export function buildInjectionExpression(initialPayload) {
 
     function nativeWallpaperHasMotion(nativeSrc) {
       if (typeof nativeSrc !== 'string' || !nativeSrc.startsWith('data:image/svg+xml')) return false;
+      const cacheKey = makeNativeSrcKey(nativeSrc);
+      if (nativeMotionCache.has(cacheKey)) {
+        return nativeMotionCache.get(cacheKey);
+      }
       try {
         const idx = nativeSrc.indexOf(',');
         if (idx < 0) return false;
@@ -2852,7 +2995,9 @@ export function buildInjectionExpression(initialPayload) {
         const body = nativeSrc.slice(idx + 1);
         const svg = /;base64/i.test(header) ? atob(body) : decodeURIComponent(body);
         const strippedMedia = svg.replace(/@media\\s*\\([^)]*prefers-reduced-motion[^)]*\\)\\s*\\{[\\s\\S]*?\\}\\s*\\}/gi, '');
-        return /@keyframes\\b|<(?:animate|animateTransform|animateMotion|animateColor|set)\\b/i.test(strippedMedia);
+        const hasMotion = /@keyframes\\b|<(?:animate|animateTransform|animateMotion|animateColor|set)\\b/i.test(strippedMedia);
+        setBoundedCache(nativeMotionCache, cacheKey, hasMotion, 6);
+        return hasMotion;
       } catch {
         return false;
       }
@@ -3404,21 +3549,76 @@ export function buildInjectionExpression(initialPayload) {
         btn.addEventListener('click', () => {
           const nextMode = btn.dataset.mode;
           if (slot.wallpaperMode === nextMode) return;
-          const willExtract = editMode === hostMode || Boolean(state.config?.shareWallpaperAcrossModes);
-          state.pendingForceExtract = willExtract;
-          state.lastExtractedKeyByMode[editMode] = '';
-          applyLocalPatch(
-            {
-              extractedPalette: {
-                ...(slot.extractedPalette || {}),
-                sourceKey: '',
-                tone: '',
+          const isHostEdit = editMode === hostMode || Boolean(state.config?.shareWallpaperAcrossModes);
+          let patchPayload = { wallpaperMode: nextMode };
+          let willExtract = isHostEdit && nextMode !== 'none';
+
+          if (nextMode === 'follow-native') {
+            const nativeSrc =
+              editMode === hostMode
+                ? findNativeWallpaperSrc() || readCachedNativeSrc(editMode)
+                : readCachedNativeSrc(editMode);
+            const nativeKey = nativeSrc ? 'img:native:' + editMode + ':' + makeNativeSrcKey(nativeSrc) : '';
+            const cachedPal = nativeKey ? nativePaletteCache.get(nativeKey) : null;
+            if (cachedPal) {
+              willExtract = false;
+              const fullPal = { ...cachedPal, sourceKey: nativeKey };
+              state.lastExtractedKeyByMode[editMode] = nativeKey;
+              applyLocalPatch({ extractedPalette: fullPal }, editMode);
+              patchPayload = { wallpaperMode: nextMode, extractedPalette: fullPal, clientWillExtract: false };
+            } else {
+              state.lastExtractedKeyByMode[editMode] = '';
+              applyLocalPatch(
+                {
+                  extractedPalette: {
+                    ...(slot.extractedPalette || {}),
+                    sourceKey: '',
+                  },
+                },
+                editMode
+              );
+              patchPayload = { wallpaperMode: nextMode, clientWillExtract: willExtract };
+            }
+          } else if (nextMode === 'preset') {
+            const presetMeta = (state.presets || []).find((p) => p.id === slot.presetId);
+            const expectedTone =
+              editMode === 'light'
+                ? presetMeta?.lightTone || presetMeta?.defaultTone || ''
+                : presetMeta?.defaultTone || '';
+            const hasCanonical = Boolean(expectedTone);
+            willExtract = !hasCanonical && isHostEdit;
+            state.lastExtractedKeyByMode[editMode] = '';
+            applyLocalPatch(
+              {
+                extractedPalette: {
+                  ...(slot.extractedPalette || {}),
+                  sourceKey: hasCanonical ? 'preset:' + editMode + ':' + slot.presetId : '',
+                  tone: expectedTone,
+                },
               },
-            },
-            editMode
-          );
-          commitPatch({ wallpaperMode: nextMode, clientWillExtract: willExtract }, true, editMode);
-          renderPanel();
+              editMode
+            );
+            patchPayload = { wallpaperMode: nextMode, clientWillExtract: willExtract };
+          } else {
+            state.lastExtractedKeyByMode[editMode] = '';
+            applyLocalPatch(
+              {
+                extractedPalette: {
+                  ...(slot.extractedPalette || {}),
+                  sourceKey: '',
+                  tone: nextMode === 'none' ? '' : (slot.extractedPalette?.tone || ''),
+                },
+              },
+              editMode
+            );
+            patchPayload = { wallpaperMode: nextMode, clientWillExtract: willExtract };
+          }
+
+          state.pendingForceExtract = willExtract;
+          panelShadow.querySelectorAll('[data-mode]').forEach((el) => {
+            el.classList.toggle('active', el.dataset.mode === nextMode);
+          });
+          commitPatch(patchPayload, true, editMode, { deferCssUntilSaved: nextMode !== 'none' });
         });
       });
 
@@ -3458,19 +3658,25 @@ export function buildInjectionExpression(initialPayload) {
             editMode === 'light'
               ? presetMeta?.lightTone || presetMeta?.defaultTone || ''
               : presetMeta?.defaultTone || '';
-          const willExtract = editMode === hostMode || Boolean(state.config?.shareWallpaperAcrossModes);
+          const hasCanonicalPresetPalette = Boolean(expectedTone);
+          const willExtract =
+            !hasCanonicalPresetPalette &&
+            (editMode === hostMode || Boolean(state.config?.shareWallpaperAcrossModes));
           state.pendingForceExtract = willExtract;
           state.lastExtractedKeyByMode[editMode] = '';
           applyLocalPatch(
             {
               extractedPalette: {
                 ...(slot.extractedPalette || {}),
-                sourceKey: '',
+                sourceKey: hasCanonicalPresetPalette ? 'preset:' + editMode + ':' + targetId : '',
                 tone: expectedTone,
               },
             },
             editMode
           );
+          panelShadow.querySelectorAll('[data-preset]').forEach((el) => {
+            el.classList.toggle('active', el.dataset.preset === targetId);
+          });
           commitPatch(
             {
               wallpaperMode: 'preset',
@@ -3482,9 +3688,9 @@ export function buildInjectionExpression(initialPayload) {
               clientWillExtract: willExtract,
             },
             true,
-            editMode
+            editMode,
+            { deferCssUntilSaved: true }
           );
-          renderPanel();
         });
       });
 
@@ -3789,7 +3995,7 @@ export function buildInjectionExpression(initialPayload) {
 
     function startBootReconcile() {
       if (state.disposed || bootObserver || bootPollTimer) return;
-      const observeRoot = document.body || document.documentElement;
+      const observeRoot = document.getElementById('root') || document.body;
       if (observeRoot && typeof MutationObserver === 'function') {
         bootObserver = new MutationObserver(() => {
           if (state.disposed || bootReconcileRaf) return;
@@ -3798,7 +4004,7 @@ export function buildInjectionExpression(initialPayload) {
             runBootReconcileTick();
           });
         });
-        bootObserver.observe(observeRoot, { childList: true, subtree: true });
+        bootObserver.observe(observeRoot, { childList: true });
       }
       bootPollTimer = setInterval(runBootReconcileTick, 200);
       bootStopTimer = setTimeout(() => {
@@ -3884,17 +4090,14 @@ export function buildInjectionExpression(initialPayload) {
         if (w === lastRightSbW) return;
         lastRightSbW = w;
         if (w <= 2) {
-          if (rightPanelW > 384) {
-            rightPanelW = 384;
-            layer.style.width = rightPanelW + 'px';
-          }
           layer.style.visibility = 'hidden';
           layer.style.opacity = '';
           layer.style.transform = 'translate3d(' + rightPanelW + 'px, 0, 0)';
           return;
         }
         if (w + SB_FEATHER_PX > rightPanelW) {
-          rightPanelW = Math.ceil((w + SB_FEATHER_PX + 64) / 64) * 64;
+          const minPreferred = Math.round((window.innerWidth || 1440) * 0.72);
+          rightPanelW = Math.ceil((Math.max(w, minPreferred) + SB_FEATHER_PX + 64) / 64) * 64;
           layer.style.width = rightPanelW + 'px';
         }
         layer.style.visibility = 'visible';
@@ -3914,21 +4117,25 @@ export function buildInjectionExpression(initialPayload) {
       return { nextLeft, nextRight };
     }
 
-    function syncSidebarBackdropMetrics() {
+    function syncSidebarBackdropMetrics({ forceMeasure = false } = {}) {
       const root = document.getElementById(WP_ROOT_ID);
       if (!root) return;
       const nextLeftLayer = root.querySelector('.agy-gwt-sb-left');
       const nextRightLayer = root.querySelector('.agy-gwt-sb-right');
       if (!nextLeftLayer || !nextRightLayer) return;
+      let leftChanged = false;
+      let rightChanged = false;
       if (nextLeftLayer !== leftLayerEl) {
         leftLayerEl = nextLeftLayer;
         lastLeftSbW = -1;
         leftPanelW = 384;
+        leftChanged = true;
       }
       if (nextRightLayer !== rightLayerEl) {
         rightLayerEl = nextRightLayer;
         lastRightSbW = -1;
         rightPanelW = 384;
+        rightChanged = true;
       }
 
       const { nextLeft, nextRight } = resolveSidebarPaneElements();
@@ -3955,6 +4162,7 @@ export function buildInjectionExpression(initialPayload) {
             try { sidebarResizeObserver.unobserve(leftPaneEl); } catch {}
           }
           leftPaneEl = nextLeft;
+          leftChanged = true;
           if (leftPaneEl) {
             try { sidebarResizeObserver.observe(leftPaneEl); } catch {}
           }
@@ -3964,14 +4172,19 @@ export function buildInjectionExpression(initialPayload) {
             try { sidebarResizeObserver.unobserve(rightPaneEl); } catch {}
           }
           rightPaneEl = nextRight;
+          rightChanged = true;
           if (rightPaneEl) {
             try { sidebarResizeObserver.observe(rightPaneEl); } catch {}
           }
         }
       }
 
-      applySidebarTransform('left', leftPaneEl ? leftPaneEl.getBoundingClientRect().width : 0);
-      applySidebarTransform('right', rightPaneEl ? rightPaneEl.getBoundingClientRect().width : 0);
+      if (forceMeasure || leftChanged || lastLeftSbW < 0 || !leftPaneEl) {
+        applySidebarTransform('left', leftPaneEl ? leftPaneEl.getBoundingClientRect().width : 0);
+      }
+      if (forceMeasure || rightChanged || lastRightSbW < 0 || !rightPaneEl) {
+        applySidebarTransform('right', rightPaneEl ? rightPaneEl.getBoundingClientRect().width : 0);
+      }
     }
 
     let holeResizeObserver = null;
@@ -4025,7 +4238,7 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     function onWindowResize() {
-      syncSidebarBackdropMetrics();
+      syncSidebarBackdropMetrics({ forceMeasure: true });
       syncBrowserHoleClip();
       if (!state.panelOpen) return;
       positionPanelHost(document.getElementById(PANEL_HOST_ID));
@@ -4080,15 +4293,83 @@ export function buildInjectionExpression(initialPayload) {
         if (!nextPayload || state.disposed) return false;
         const incomingAt = Number(nextPayload.config?.updatedAt || 0);
         if (state.isDragging) return true;
+        const portChanged = Boolean(nextPayload.bridgePort && nextPayload.bridgePort !== state.bridgePort);
+        const tokenChanged = Boolean(nextPayload.bridgeToken && nextPayload.bridgeToken !== state.bridgeToken);
         if (nextPayload.bridgePort) state.bridgePort = nextPayload.bridgePort;
         if (nextPayload.bridgeToken) state.bridgeToken = nextPayload.bridgeToken;
+        if (
+          !portChanged &&
+          !tokenChanged &&
+          incomingAt > 0 &&
+          incomingAt <= state.lastLocalCommitAt &&
+          Number(state.config?.updatedAt || 0) === incomingAt
+        ) {
+          return true;
+        }
+        const prevEnabled = Boolean(state.config?.enabled);
+        const prevShowBtn = Boolean(state.config?.showTopbarButton);
+        const prevHostSlot = getHostSlot();
+        const prevSidebar = prevHostSlot?.extendSidebar !== false;
+        const prevMediaSig = [
+          prevHostSlot?.wallpaperMode,
+          prevHostSlot?.presetId,
+          prevHostSlot?.customWallpaperPath,
+          prevHostSlot?.motionMode,
+          prevHostSlot?.wallpaperFit,
+        ].join('|');
+
         if (nextPayload.config) state.config = nextPayload.config;
         if (nextPayload.assets) state.assets = nextPayload.assets;
         if (nextPayload.asset) state.asset = nextPayload.asset;
         if (nextPayload.themes) state.themes = nextPayload.themes;
         if (nextPayload.presets) state.presets = nextPayload.presets;
         if (nextPayload.userWallpapers) state.userWallpapers = nextPayload.userWallpapers;
-        syncAll();
+
+        const nextEnabled = Boolean(state.config?.enabled);
+        const nextShowBtn = Boolean(state.config?.showTopbarButton);
+        const nextHostSlot = getHostSlot();
+        const nextSidebar = nextHostSlot?.extendSidebar !== false;
+        const nextMediaSig = [
+          nextHostSlot?.wallpaperMode,
+          nextHostSlot?.presetId,
+          nextHostSlot?.customWallpaperPath,
+          nextHostSlot?.motionMode,
+          nextHostSlot?.wallpaperFit,
+        ].join('|');
+
+        if (nextMediaSig !== prevMediaSig) {
+          const hostMode = getHostColorMode();
+          if (nextHostSlot?.wallpaperMode === 'follow-native') {
+            const nativeSrc = findNativeWallpaperSrc() || readCachedNativeSrc(hostMode);
+            const nativeKey = nativeSrc ? 'img:native:' + hostMode + ':' + makeNativeSrcKey(nativeSrc) : '';
+            const cachedPal = nativeKey ? nativePaletteCache.get(nativeKey) : null;
+            if (cachedPal && !nextHostSlot?.extractedPalette?.sourceKey) {
+              applyLocalPatch({ extractedPalette: { ...cachedPal, sourceKey: nativeKey } }, hostMode);
+            } else if (!nextHostSlot?.extractedPalette?.sourceKey) {
+              state.pendingForceExtract = true;
+            }
+          } else if (nextHostSlot?.wallpaperMode === 'custom' && !nextHostSlot?.extractedPalette?.sourceKey) {
+            state.pendingForceExtract = true;
+          }
+        }
+
+        const rootMounted = Boolean(document.getElementById(WP_ROOT_ID));
+        const triggerMounted = Boolean(document.getElementById(TRIGGER_ID));
+        const needsStructuralSync =
+          prevEnabled !== nextEnabled ||
+          prevShowBtn !== nextShowBtn ||
+          prevSidebar !== nextSidebar ||
+          (nextEnabled && nextHostSlot?.wallpaperMode !== 'none' && !rootMounted) ||
+          (nextShowBtn && !triggerMounted);
+
+        if (needsStructuralSync) {
+          syncAll();
+        } else {
+          applyCssVars();
+          if (nextMediaSig !== prevMediaSig) {
+            renderWallpaper();
+          }
+        }
         if (state.panelOpen && incomingAt > state.lastLocalCommitAt) {
           renderPanel();
         }
@@ -4098,6 +4379,10 @@ export function buildInjectionExpression(initialPayload) {
         state.disposed = true;
         cachedWallpaperRoot = null;
         cachedTriggerBtn = null;
+        htmlVarCache.clear();
+        nativeMotionCache.clear();
+        transformedSvgCache.clear();
+        nativePaletteCache.clear();
         stopBootReconcile();
         if (healthTimer) {
           clearInterval(healthTimer);
@@ -4124,7 +4409,7 @@ export function buildInjectionExpression(initialPayload) {
         rightPaneEl = null;
         leftLayerEl = null;
         rightLayerEl = null;
-        revokeRasterBlobUrl();
+        clearRasterBlobCache();
         if (patchDebounce) {
           clearTimeout(patchDebounce);
           patchDebounce = null;

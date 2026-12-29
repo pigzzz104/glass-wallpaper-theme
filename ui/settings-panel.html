@@ -56,6 +56,11 @@
       backdrop-filter: var(--lg-backdrop, blur(var(--card-blur)));
       -webkit-backdrop-filter: var(--lg-backdrop, blur(var(--card-blur)));
       box-shadow: var(--lg-shadow, none);
+      contain: layout style;
+    }
+    html[data-gwt-transparent="1"] .card {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
     }
     .top {
       display: flex;
@@ -533,6 +538,24 @@
       return ('#' + toH(r + m) + toH(g + m) + toH(b + m)).toUpperCase();
     }
 
+    const rootVarCache = new Map();
+    let tokenRaf = 0;
+
+    function setRootVar(prop, value) {
+      const str = String(value);
+      if (rootVarCache.get(prop) === str) return;
+      rootVarCache.set(prop, str);
+      document.documentElement.style.setProperty(prop, str);
+    }
+
+    function schedulePanelThemeTokens() {
+      if (tokenRaf) return;
+      tokenRaf = requestAnimationFrame(() => {
+        tokenRaf = 0;
+        applyPanelThemeTokens();
+      });
+    }
+
     function applyPanelThemeTokens() {
       const root = document.documentElement;
       const c = state.config || {};
@@ -555,30 +578,35 @@
       const showGlassBg =
         IS_SIDECAR && c.enabled !== false && slot.wallpaperMode !== 'none' && slot.extendSidebar !== false;
       if (showGlassBg) {
-        root.setAttribute('data-gwt-transparent', '1');
-        root.style.colorScheme = 'normal';
-        root.style.setProperty('--bg', 'transparent');
+        if (root.getAttribute('data-gwt-transparent') !== '1') {
+          root.setAttribute('data-gwt-transparent', '1');
+        }
+        if (root.style.colorScheme !== 'normal') root.style.colorScheme = 'normal';
+        setRootVar('--bg', 'transparent');
       } else {
-        root.removeAttribute('data-gwt-transparent');
-        root.style.colorScheme = isLight ? 'light' : 'dark';
-        if (seeds) root.style.setProperty('--bg', seeds.sidebar || seeds.background);
+        if (root.hasAttribute('data-gwt-transparent')) {
+          root.removeAttribute('data-gwt-transparent');
+        }
+        const cs = isLight ? 'light' : 'dark';
+        if (root.style.colorScheme !== cs) root.style.colorScheme = cs;
+        if (seeds) setRootVar('--bg', seeds.sidebar || seeds.background);
       }
       if (seeds) {
-        root.style.setProperty('--accent', seeds.primary);
-        root.style.setProperty('--text', seeds.foreground);
-        root.style.setProperty(
+        setRootVar('--accent', seeds.primary);
+        setRootVar('--text', seeds.foreground);
+        setRootVar(
           '--border',
           isLight
             ? `color-mix(in oklab, rgba(255,255,255,${fmtA(0.34 + 0.42 * sp)}) 72%, ${seeds.cardBorder || seeds.border})`
             : `color-mix(in oklab, rgba(255,255,255,${fmtA(0.12 + 0.22 * sp)}) 62%, ${seeds.cardBorder || seeds.border})`
         );
         const cardMixPct = showGlassBg ? sbPct : Math.max(isLight ? 72 : 58, sbPct);
-        root.style.setProperty('--surface', `color-mix(in oklab, ${seeds.card} ${cardMixPct}%, transparent)`);
+        setRootVar('--surface', `color-mix(in oklab, ${seeds.card} ${cardMixPct}%, transparent)`);
       }
-      root.style.setProperty('--card-blur', blurPx + 'px');
-      root.style.setProperty('--card-radius', radPx + 'px');
-      root.style.setProperty('--lg-backdrop', `${blurPx > 0 ? `blur(${blurPx}px) ` : ''}saturate(${satVal})`);
-      root.style.setProperty(
+      setRootVar('--card-blur', blurPx + 'px');
+      setRootVar('--card-radius', radPx + 'px');
+      setRootVar('--lg-backdrop', `${blurPx > 0 ? `blur(${blurPx}px) ` : ''}saturate(${satVal})`);
+      setRootVar(
         '--lg-sheen',
         sp > 0
           ? isLight
@@ -586,7 +614,7 @@
             : `linear-gradient(135deg, rgba(255,255,255,${fmtA(0.11 * sp)}) 0%, rgba(255,255,255,${fmtA(0.02 * sp)}) 30%, rgba(255,255,255,0) 60%, rgba(255,255,255,${fmtA(0.05 * sp)}) 100%)`
           : 'none'
       );
-      root.style.setProperty(
+      setRootVar(
         '--lg-shadow',
         isLight
           ? `inset 0 1px 0.5px rgba(255,255,255,${fmtA(0.84 * sp)}), inset 1px 0 0.5px rgba(255,255,255,${fmtA(0.48 * sp)}), inset 0 -1px 1px rgba(255,255,255,${fmtA(0.38 * sp)}), 0 8px 24px -8px rgba(15,23,42,0.12)`
@@ -619,7 +647,7 @@
     function updateSlider(patch, flush = false) {
       const mode = getEditMode();
       applyLocalSlotPatch(patch, mode);
-      applyPanelThemeTokens();
+      schedulePanelThemeTokens();
       pendingSliderMode = mode;
       pendingSliderPatch = { ...pendingSliderPatch, ...patch };
       const send = async () => {
@@ -1001,12 +1029,20 @@
       document.getElementById('chk-ub')?.addEventListener('change', (e) => update({ syncUserBubble: e.target.checked }, true));
 
       document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
-        if (slot.wallpaperMode === b.dataset.mode) return;
-        update({ wallpaperMode: b.dataset.mode }, true);
-        render();
+        const nextMode = b.dataset.mode;
+        if (slot.wallpaperMode === nextMode) return;
+        document.querySelectorAll('[data-mode]').forEach((el) => {
+          el.classList.toggle('active', el.dataset.mode === nextMode);
+        });
+        update({ wallpaperMode: nextMode }, true);
       }));
-      document.getElementById('chk-motion')?.addEventListener('change', (e) => { update({ motionMode: e.target.checked ? 'dynamic' : 'static' }, true); render(); });
-      document.querySelectorAll('[data-fit]').forEach((b) => b.addEventListener('click', () => { update({ wallpaperFit: b.dataset.fit }, true); render(); }));
+      document.getElementById('chk-motion')?.addEventListener('change', (e) => { update({ motionMode: e.target.checked ? 'dynamic' : 'static' }, true); });
+      document.querySelectorAll('[data-fit]').forEach((b) => b.addEventListener('click', () => {
+        document.querySelectorAll('[data-fit]').forEach((el) => {
+          el.classList.toggle('active', el.dataset.fit === b.dataset.fit);
+        });
+        update({ wallpaperFit: b.dataset.fit }, true);
+      }));
       document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
         const targetId = b.dataset.preset;
         if (slot.wallpaperMode === 'preset' && slot.presetId === targetId) {
@@ -1017,7 +1053,6 @@
             Number(slot.wallpaperOffsetY || 0) !== 0;
           if (!needsReset) return;
           update({ wallpaperFit: 'cover', wallpaperScale: 1, wallpaperOffsetX: 0, wallpaperOffsetY: 0 }, true);
-          render();
           return;
         }
         const presetMeta = (state.presets || []).find((p) => p.id === targetId);
@@ -1029,12 +1064,15 @@
           {
             extractedPalette: {
               ...(slot.extractedPalette || {}),
-              sourceKey: '',
+              sourceKey: expectedTone ? ('preset:' + editMode + ':' + targetId) : '',
               tone: expectedTone,
             },
           },
           editMode
         );
+        document.querySelectorAll('[data-preset]').forEach((el) => {
+          el.classList.toggle('active', el.dataset.preset === targetId);
+        });
         update(
           {
             wallpaperMode: 'preset',
@@ -1046,7 +1084,6 @@
           },
           true
         );
-        render();
       }));
 
       const bind = (id, vid, key, fn, fmt) => {
@@ -1196,8 +1233,19 @@
       }
     }
 
+    let lastRefreshSig = '';
+
     function refreshState(initEditMode = false) {
       return api('/api/state').then((data) => {
+        const nextSig = [
+          data.config?.updatedAt || 0,
+          data.launcher?.cdpConnected ? 1 : 0,
+          (data.launcher?.livePorts || []).join(','),
+          (data.userWallpapers || []).length,
+          data.themes?.dark?.seeds?.primary || '',
+          data.themes?.light?.seeds?.primary || '',
+          initEditMode ? 'init' : state.editMode,
+        ].join('|');
         state.config = data.config || {};
         state.assets = data.assets || null;
         state.asset = data.asset || null;
@@ -1206,6 +1254,8 @@
         state.presets = data.presets || [];
         state.userWallpapers = data.userWallpapers || [];
         if (initEditMode || !state.editMode) state.editMode = getSystemMode();
+        if (!initEditMode && nextSig === lastRefreshSig) return;
+        lastRefreshSig = nextSig;
         applyPanelThemeTokens();
         render();
       }).catch(() => {});

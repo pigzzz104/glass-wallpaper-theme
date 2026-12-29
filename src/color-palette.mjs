@@ -457,8 +457,16 @@ export function buildAdaptiveThemesFromSlots({ dark = {}, light = {} } = {}) {
   };
 }
 
+let pendingThemePair = null;
+let themeWriteTimer = null;
+
 export function writeAdaptiveThemePair(pair) {
   if (!pair?.dark || !pair?.light) return pair;
+  if (themeWriteTimer) {
+    clearTimeout(themeWriteTimer);
+    themeWriteTimer = null;
+  }
+  pendingThemePair = null;
   try {
     mkdirSync(THEMES_DIR, { recursive: true });
     for (const [filePath, data] of [
@@ -490,6 +498,42 @@ export function writeAdaptiveThemePair(pair) {
   }
 
   return pair;
+}
+
+export function stageAdaptiveThemePair(pair) {
+  if (!pair?.dark || !pair?.light) return pair;
+  if (themeWriteTimer) {
+    clearTimeout(themeWriteTimer);
+    themeWriteTimer = null;
+  }
+  pendingThemePair = pair;
+  return pair;
+}
+
+export function scheduleWriteAdaptiveThemePair(pair, delayMs = 1500) {
+  if (!pair?.dark || !pair?.light) return pair;
+  pendingThemePair = pair;
+  if (themeWriteTimer) clearTimeout(themeWriteTimer);
+  themeWriteTimer = setTimeout(() => {
+    themeWriteTimer = null;
+    const target = pendingThemePair;
+    pendingThemePair = null;
+    if (target) writeAdaptiveThemePair(target);
+  }, Math.max(100, Number(delayMs) || 1500));
+  themeWriteTimer.unref?.();
+  return pair;
+}
+
+export function flushPendingThemeWrites() {
+  if (themeWriteTimer) {
+    clearTimeout(themeWriteTimer);
+    themeWriteTimer = null;
+  }
+  if (pendingThemePair) {
+    const target = pendingThemePair;
+    pendingThemePair = null;
+    writeAdaptiveThemePair(target);
+  }
 }
 
 export function writeAdaptiveThemeFiles(extracted, accentOverride = '') {

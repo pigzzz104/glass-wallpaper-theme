@@ -23,9 +23,13 @@ import {
 import {
   buildAdaptiveThemesFromSlots,
   extractPaletteFromSvgFile,
+  flushPendingThemeWrites,
   normalizeHex6,
+  stageAdaptiveThemePair,
   writeAdaptiveThemePair,
 } from './color-palette.mjs';
+
+export { flushPendingThemeWrites, stageAdaptiveThemePair };
 
 export const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogv', '.mkv']);
 export const ANIMATED_IMAGE_EXTENSIONS = new Set(['.gif', '.webp', '.apng', '.avif']);
@@ -808,7 +812,7 @@ export function getThemesForConfig(config) {
 
 export function syncAdaptiveThemesFromConfig(
   config,
-  { tryExtractSvg = false, targetMode = '', clientWillExtract = false, clearUnverifiedTone = false } = {}
+  { tryExtractSvg = false, targetMode = '', clientWillExtract = false, clearUnverifiedTone = false, deferDiskWrite = false, skipDiskWrite = false } = {}
 ) {
   let cfg = normalizeConfig(config);
   if (tryExtractSvg) {
@@ -821,7 +825,8 @@ export function syncAdaptiveThemesFromConfig(
       const slot = cfg.modes[m];
       if (!slot || slot.wallpaperMode === 'none') continue;
       if (slot.wallpaperMode === 'follow-native') {
-        if (clearUnverifiedTone && slot.extractedPalette?.tone) {
+        const hasVerifiedNative = String(slot.extractedPalette?.sourceKey || '').startsWith('img:native:');
+        if (clearUnverifiedTone && !hasVerifiedNative && slot.extractedPalette?.tone) {
           modePatch[m] = {
             ...slot,
             extractedPalette: {
@@ -902,7 +907,12 @@ export function syncAdaptiveThemesFromConfig(
       cfg = saveConfig({ modes: modePatch }, { preserveUpdatedAt: true });
     }
   }
-  const themes = writeAdaptiveThemePair(getThemesForConfig(cfg));
+  const pair = getThemesForConfig(cfg);
+  const themes = skipDiskWrite
+    ? pair
+    : deferDiskWrite
+      ? stageAdaptiveThemePair(pair)
+      : writeAdaptiveThemePair(pair);
   return { config: cfg, themes };
 }
 

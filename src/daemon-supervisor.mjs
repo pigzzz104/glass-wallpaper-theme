@@ -24,6 +24,17 @@ function isPidAlive(pid) {
 export function hasActiveSupervisedLease() {
   try {
     const leasePath = resolveLeaseFilePath();
+    const lockPath = `${leasePath}.lock`;
+    if (existsSync(lockPath)) {
+      try {
+        const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+        if (lock && lock.supervised === true && isPidAlive(lock.pid)) {
+          return true;
+        }
+      } catch {
+        // 忽略锁文件读取异常，继续回退检查租约
+      }
+    }
     if (!existsSync(leasePath)) return false;
     const lease = JSON.parse(readFileSync(leasePath, 'utf8'));
     if (!lease || lease.supervised !== true) return false;
@@ -34,7 +45,7 @@ export function hasActiveSupervisedLease() {
   }
 }
 
-export function createDaemonSupervisor({ role = 'mcp', forwardStderr = true } = {}) {
+export function createDaemonSupervisor({ role = 'mcp', forwardStderr = true, initialDelayMs = 0 } = {}) {
   let shuttingDown = false;
   let daemonChild = null;
   let respawnTimer = null;
@@ -157,7 +168,12 @@ export function createDaemonSupervisor({ role = 'mcp', forwardStderr = true } = 
 
   return {
     start() {
-      if (!shuttingDown) spawnDaemon();
+      if (shuttingDown) return;
+      if (initialDelayMs > 0) {
+        scheduleRespawn(initialDelayMs);
+      } else {
+        spawnDaemon();
+      }
     },
     shutdown,
   };

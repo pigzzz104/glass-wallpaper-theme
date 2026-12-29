@@ -91,7 +91,7 @@ function shouldSkipDaemon(ppid) {
 
 function startSupervisor() {
   const version = readServerVersion();
-  const daemonSupervisor = createDaemonSupervisor({ role: 'mcp', forwardStderr: true });
+  const daemonSupervisor = createDaemonSupervisor({ role: 'mcp', forwardStderr: true, initialDelayMs: 600 });
   let shuttingDown = false;
 
   function shutdown() {

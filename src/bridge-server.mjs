@@ -501,7 +501,7 @@ export async function startBridgeServer({
         const next = sameKey
           ? cur
           : saveConfig({ extractedPalette: nextPalette }, { preserveUpdatedAt: true, targetMode });
-        const { themes } = syncAdaptiveThemesFromConfig(next);
+        const { themes } = syncAdaptiveThemesFromConfig(next, { deferDiskWrite: true });
         sendJson(res, 200, { ok: true, config: next, themes });
       } catch (err) {
         sendJson(res, err?.statusCode || 400, { ok: false, error: err?.message || 'Palette update failed' });

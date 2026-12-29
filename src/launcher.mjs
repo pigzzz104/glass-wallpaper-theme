@@ -179,7 +179,7 @@ function detectMacLaunchers(homeDir = homedir()) {
         path: appPath,
         kind: 'own',
         provider: 'glass-wallpaper-theme',
-        priority: 40,
+        priority: 15,
       });
       continue;
     }
@@ -190,7 +190,7 @@ function detectMacLaunchers(homeDir = homedir()) {
         path: appPath,
         kind: 'external',
         provider: 'antigravity-pet',
-        priority: 10,
+        priority: 30,
       });
       continue;
     }
@@ -204,7 +204,7 @@ function detectMacLaunchers(homeDir = homedir()) {
         path: appPath,
         kind: 'external',
         provider: 'usage-monitor',
-        priority: 20,
+        priority: 10,
       });
       continue;
     }
@@ -215,7 +215,7 @@ function detectMacLaunchers(homeDir = homedir()) {
         path: appPath,
         kind: 'external',
         provider: 'custom',
-        priority: 30,
+        priority: 20,
       });
     }
   }
@@ -532,8 +532,14 @@ function ensureIdeArgvIfDirExists(homeDir = homedir(), env = process.env) {
   const lastBrace = raw.lastIndexOf('}');
   if (lastBrace < 0) return { touched: false, path: argvPath };
   const before = raw.slice(0, lastBrace).trimEnd();
-  const needsComma = before.length > 1 && !before.endsWith('{') && !before.endsWith(',');
-  const next = `${before}${needsComma ? ',' : ''}\n  "remote-debugging-port": "0" /* Added by Glass Wallpaper Theme */\n}\n`;
+  const blockCommentRe = new RegExp('/\\*[\\s\\S]*?\\*/', 'g');
+  const lineCommentRe = new RegExp('//[^\\r\\n]*', 'g');
+  const trailingLineCommentRe = new RegExp('//[^\\r\\n]*$');
+  const stripped = before.replace(blockCommentRe, '').replace(lineCommentRe, '').trimEnd();
+  const needsComma = stripped.length > 1 && !stripped.endsWith('{') && !stripped.endsWith(',');
+  const needsNewlineForComma = needsComma && trailingLineCommentRe.test(before);
+  const commaInsert = needsComma ? (needsNewlineForComma ? '\n  ,' : ',') : '';
+  const next = `${before}${commaInsert}\n  "remote-debugging-port": "0" /* Added by Glass Wallpaper Theme */\n}\n`;
   const tmp = `${argvPath}.${process.pid}.tmp`;
   writeFileSync(tmp, next, 'utf8');
   renameSync(tmp, argvPath);

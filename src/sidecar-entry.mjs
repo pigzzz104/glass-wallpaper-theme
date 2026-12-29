@@ -29,8 +29,16 @@ import {
   relaunchWithDebug,
   uninstallOwnLauncher,
 } from './launcher.mjs';
+import { createDaemonSupervisor } from './daemon-supervisor.mjs';
 
 const app = new SidecarApp();
+const isTestHarnessEnv = String(process.env.ANTIGRAVITY_LS_ADDRESS || '').trim() === 'test.invalid';
+const daemonSupervisor = isTestHarnessEnv ? null : createDaemonSupervisor({ role: 'sidecar', forwardStderr: false });
+if (daemonSupervisor) {
+  daemonSupervisor.start();
+  process.once('SIGTERM', () => daemonSupervisor.shutdown({ dispose: true, exitProcess: true }));
+  process.once('SIGINT', () => daemonSupervisor.shutdown({ dispose: true, exitProcess: true }));
+}
 const NO_STORE = { 'Cache-Control': 'no-store, no-cache, must-revalidate' };
 const MAX_SIDECAR_MEDIA_BYTES = 25 * 1024 * 1024;
 const VIDEO_PLACEHOLDER_SVG =

@@ -1,13 +1,14 @@
-export const BUNDLE_VERSION = '2.2.4';
+export const BUNDLE_VERSION = '2.2.5';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
-html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell {
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell:has(> #agy-gwt-wallpaper-root) {
   isolation: isolate;
   background-color: var(--gwt-wp-backing, var(--background, #14161f)) !important;
 }
 
-html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] body[data-has-browser-hole="true"] .agy-inset-shell {
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell:not(:has(> #agy-gwt-wallpaper-root)),
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] body[data-has-browser-hole="true"] .agy-inset-shell:has(> #agy-gwt-wallpaper-root) {
   background-color: transparent !important;
 }
 
@@ -198,9 +199,9 @@ html[data-agy-gwt-hidden="1"] #agy-gwt-wallpaper-root .agy-gwt-motion-glow {
   #agy-gwt-wallpaper-root .agy-gwt-motion-glow { animation: none; }
 }
 
-/* 隐藏原生裁剪壁纸与强对比遮罩，使用 display:none 彻底释放其 GPU 纹理与重绘 */
-html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-plugin-theme-wallpaper],
-html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-strong-contrast-veil] {
+/* 隐藏原生裁剪壁纸与强对比遮罩，仅在自定义壁纸节点已挂载时生效，避免外壳重建瞬间露白 */
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"]:has(#agy-gwt-wallpaper-root) [data-plugin-theme-wallpaper],
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"]:has(#agy-gwt-wallpaper-root) [data-strong-contrast-veil] {
   display: none !important;
 }
 
@@ -666,7 +667,8 @@ html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="a
 }
 
 /* 当回复下方紧跟后台运行状态条时，无缝收平底边并向下承接为同一磨砂气泡 */
-html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)):has(+ fieldset [data-testid="idle-status-text"]) {
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)):has(+ fieldset [data-testid="idle-status-text"]),
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)):has(+ [data-testid="agent-loading"]) {
   margin-bottom: -2px !important;
   padding-bottom: 8px !important;
   border-bottom: none !important;
@@ -692,7 +694,7 @@ html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="a
   align-items: center;
   width: 100% !important;
   box-sizing: border-box;
-  padding: 6px 18px 12px 18px !important;
+  padding: 6px 26px 12px 26px !important;
   margin: 0 0 10px 0 !important;
   border-radius: 0 0 var(--gwt-bubble-radius, 20px) var(--gwt-bubble-radius, 20px) !important;
   background-color: transparent !important;
@@ -722,7 +724,7 @@ html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="a
   align-items: center;
   width: 100% !important;
   box-sizing: border-box;
-  padding: 12px 18px !important;
+  padding: 12px 26px !important;
   margin: 6px 0 10px 0 !important;
   border-radius: var(--gwt-bubble-radius, 20px) !important;
   background-color: transparent !important;
@@ -744,6 +746,59 @@ html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="a
   background-image: var(--gwt-lg-sheen, none);
   backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
   -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
+}
+
+/* 对话启动或轮次处理中的外部状态提示统一纳入液态玻璃气泡 */
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-loading"]:not([data-testid="agent-response"] *) {
+  position: relative;
+  contain: layout style;
+  display: flex !important;
+  align-items: center;
+  width: 100% !important;
+  box-sizing: border-box;
+  padding: 12px 26px !important;
+  margin: 6px 0 10px 0 !important;
+  border-radius: var(--gwt-bubble-radius, 20px) !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--gwt-lg-border, var(--glass-border, rgba(255, 255, 255, 0.24))) !important;
+  box-shadow: var(--gwt-lg-card-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.35)) !important;
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-loading"]:not([data-testid="agent-response"] *)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent);
+  background-image: var(--gwt-lg-sheen, none);
+  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
+  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)) + [data-testid="agent-loading"] {
+  padding: 6px 26px 12px 26px !important;
+  margin: 0 0 10px 0 !important;
+  border-radius: 0 0 var(--gwt-bubble-radius, 20px) var(--gwt-bubble-radius, 20px) !important;
+  border-top: none !important;
+  box-shadow: none !important;
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)) + [data-testid="agent-loading"]::before {
+  background-image: none;
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="live-status-row"]:not([data-testid="agent-response"] *) > .bg-muted {
+  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent) !important;
+  background-image: var(--gwt-lg-sheen, none) !important;
+  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
+  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
+  border: 1px solid var(--gwt-lg-border, var(--glass-border, rgba(255, 255, 255, 0.24))) !important;
+  box-shadow: var(--gwt-lg-card-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.35)) !important;
 }
 
 html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"] > [data-testid="turn-cards-container"]:empty {
@@ -814,24 +869,23 @@ html[data-agy-gwt-active="1"][data-agy-gwt-sync-user-bubble="1"] .surface-compos
   justify-content: center;
   width: 28px;
   height: 28px;
-  margin-right: 6px;
-  border-radius: 9999px;
-  border: 1px solid var(--gwt-lg-border, rgba(255, 255, 255, 0.28));
-  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) clamp(22%, var(--gwt-sidebar-tint-pct, 22%), 60%), transparent);
-  background-image: var(--gwt-lg-sheen, none);
-  box-shadow: var(--gwt-lg-rim-soft, inset 0 1px 0 rgba(255, 255, 255, 0.45));
+  margin-right: 4px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
   color: var(--foreground, #e2e8f0);
+  opacity: 0.85;
   cursor: pointer;
   padding: 0;
   flex-shrink: 0;
   -webkit-app-region: no-drag;
-  transition: transform 120ms ease, background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms ease, opacity 140ms ease;
 }
 
 #agy-gwt-trigger:hover {
-  transform: scale(1.06);
-  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) clamp(24%, calc(var(--gwt-sidebar-tint-pct, 22%) + 22%), 72%), transparent);
-  border-color: var(--primary, #818cf8);
+  opacity: 1;
+  background-color: color-mix(in oklab, var(--foreground, #e2e8f0) 10%, transparent);
 }
 
 #agy-gwt-trigger[data-gwt-floating="1"] {
@@ -842,7 +896,12 @@ html[data-agy-gwt-active="1"][data-agy-gwt-sync-user-bubble="1"] .surface-compos
   width: 34px;
   height: 34px;
   margin-right: 0;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  border-radius: 9999px;
+  border: 1px solid var(--gwt-lg-border, rgba(255, 255, 255, 0.28));
+  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) clamp(22%, var(--gwt-sidebar-tint-pct, 22%), 60%), transparent);
+  background-image: var(--gwt-lg-sheen, none);
+  box-shadow: var(--gwt-lg-rim-soft, inset 0 1px 0 rgba(255, 255, 255, 0.45)), 0 8px 24px rgba(0, 0, 0, 0.35);
+  opacity: 1;
 }
 
 #agy-gwt-panel-host {
@@ -982,15 +1041,25 @@ const PANEL_SHADOW_CSS = `
   font-size: 12px;
   text-align: left;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
 }
 .panel.light .preset-btn {
   border-color: rgba(15, 23, 42, 0.12);
   background: rgba(15, 23, 42, 0.04);
 }
-.preset-btn.active {
+.preset-btn:hover:not(.active) {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.1);
+}
+.panel.light .preset-btn:hover:not(.active) {
+  border-color: rgba(15, 23, 42, 0.22);
+  background: rgba(15, 23, 42, 0.08);
+}
+.preset-btn.active,
+.panel.light .preset-btn.active {
   border-color: var(--primary, #818cf8);
-  background: color-mix(in oklab, var(--primary, #818cf8) 24%, transparent);
+  background: color-mix(in oklab, var(--primary, #818cf8) 30%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary, #818cf8) 42%, transparent);
   font-weight: 600;
 }
 .btn-row {
@@ -1012,7 +1081,8 @@ const PANEL_SHADOW_CSS = `
   border-color: rgba(15, 23, 42, 0.14);
   background: rgba(15, 23, 42, 0.06);
 }
-.btn.primary {
+.btn.primary,
+.panel.light .btn.primary {
   background: color-mix(in oklab, var(--primary, #818cf8) 34%, transparent);
   border-color: color-mix(in oklab, var(--primary, #818cf8) 62%, transparent);
   font-weight: 600;
@@ -1040,7 +1110,9 @@ const PANEL_SHADOW_CSS = `
   background: rgba(15, 23, 42, 0.04);
 }
 .dropzone:hover,
-.dropzone.dragover {
+.dropzone.dragover,
+.panel.light .dropzone:hover,
+.panel.light .dropzone.dragover {
   border-color: var(--primary, #818cf8);
   background: color-mix(in oklab, var(--primary, #818cf8) 16%, transparent);
 }
@@ -1063,7 +1135,8 @@ const PANEL_SHADOW_CSS = `
   border-color: rgba(15, 23, 42, 0.14);
   background: rgba(15, 23, 42, 0.08);
 }
-.wp-card.active {
+.wp-card.active,
+.panel.light .wp-card.active {
   border-color: var(--primary, #818cf8);
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--primary, #818cf8) 65%, transparent);
 }
@@ -1355,7 +1428,8 @@ input[type="range"] {
   border-color: rgba(15, 23, 42, 0.16);
   background: rgba(255, 255, 255, 0.72);
 }
-.cp-hex:focus {
+.cp-hex:focus,
+.panel.light .cp-hex:focus {
   border-color: var(--primary, #818cf8);
 }
 .cp-eye {
@@ -1376,7 +1450,8 @@ input[type="range"] {
   border-color: rgba(15, 23, 42, 0.16);
   background: rgba(15, 23, 42, 0.06);
 }
-.cp-eye:hover {
+.cp-eye:hover,
+.panel.light .cp-eye:hover {
   border-color: var(--primary, #818cf8);
 }
 `;
@@ -1462,6 +1537,8 @@ export function buildInjectionExpression(initialPayload) {
     let resizeRaf = 0;
     let origPushState = null;
     let origReplaceState = null;
+    let cachedWallpaperRoot = null;
+    let cachedTriggerBtn = null;
 
     function getHostColorMode() {
       return isLightHost() ? 'light' : 'dark';
@@ -1669,9 +1746,15 @@ export function buildInjectionExpression(initialPayload) {
     function ensureWallpaperRoot() {
       const host = document.querySelector('.agy-inset-shell') || document.body;
       let root = document.getElementById(WP_ROOT_ID);
-      if (root && root.parentElement !== host) {
+      if (!root && cachedWallpaperRoot && cachedWallpaperRoot.querySelector('.agy-gwt-media-wrap')) {
+        root = cachedWallpaperRoot;
+      }
+      if (root && !root.querySelector('.agy-gwt-media-wrap')) {
         root.remove();
         root = null;
+        cachedWallpaperRoot = null;
+        state.lastMediaKey = '';
+        state.inFlightMediaKey = '';
       }
       if (!root) {
         root = document.createElement('div');
@@ -1694,6 +1777,9 @@ export function buildInjectionExpression(initialPayload) {
           sb.appendChild(tint);
           root.appendChild(sb);
         }
+      }
+      cachedWallpaperRoot = root;
+      if (root.parentElement !== host) {
         if (host.firstChild) {
           host.insertBefore(root, host.firstChild);
         } else {
@@ -2291,6 +2377,7 @@ export function buildInjectionExpression(initialPayload) {
       if (!cfg.enabled || slot.wallpaperMode === 'none') {
         html.removeAttribute('data-agy-gwt-has-wallpaper');
         if (existingRoot) existingRoot.remove();
+        cachedWallpaperRoot = null;
         state.lastMediaKey = '';
         return;
       }
@@ -2447,7 +2534,16 @@ export function buildInjectionExpression(initialPayload) {
         return;
       }
 
-      if (state.lastMediaKey === mediaKey && (state.inFlightMediaKey === mediaKey || wrap.firstElementChild)) {
+      const currentFirst = wrap.firstElementChild;
+      const currentImgBroken =
+        currentFirst &&
+        currentFirst.tagName === 'IMG' &&
+        currentFirst.complete &&
+        currentFirst.naturalWidth === 0;
+      if (
+        state.lastMediaKey === mediaKey &&
+        (state.inFlightMediaKey === mediaKey || (currentFirst && !currentImgBroken))
+      ) {
         if (state.pendingForceExtract && state.inFlightMediaKey !== mediaKey) {
           const existingImg = wrap.querySelector('img');
           if (
@@ -2479,8 +2575,10 @@ export function buildInjectionExpression(initialPayload) {
           state.inFlightMediaKey = '';
         }
         if (state.disposed || state.lastMediaKey !== expectedKey) return;
+        const liveWrap = document.querySelector('#' + WP_ROOT_ID + ' .agy-gwt-media-wrap') || wrap;
+        if (!liveWrap || !liveWrap.isConnected) return;
         revokeRasterBlobUrl();
-        wrap.replaceChildren(img);
+        liveWrap.replaceChildren(img);
         const forceEx = state.pendingForceExtract;
         state.pendingForceExtract = false;
         extractPaletteFromMediaElement(img, extractKey, { force: forceEx, mode: hostMode });
@@ -2493,6 +2591,12 @@ export function buildInjectionExpression(initialPayload) {
         if (state.inFlightMediaKey === expectedKey) {
           state.inFlightMediaKey = '';
         }
+        if (state.lastMediaKey === expectedKey) {
+          state.lastMediaKey = '';
+        }
+        if (img.isConnected && img.naturalWidth === 0) {
+          img.remove();
+        }
       });
       img.addEventListener('load', () => {
         if (img.dataset.gwtRasterized === '1') return;
@@ -2504,10 +2608,22 @@ export function buildInjectionExpression(initialPayload) {
       });
       state.lastMediaKey = expectedKey;
       state.inFlightMediaKey = expectedKey;
-      if (!wrap.firstElementChild) {
-        wrap.appendChild(img);
+      if (!wrap.firstElementChild || currentImgBroken) {
+        wrap.replaceChildren(img);
       }
       img.src = src;
+    }
+
+    function resolveTopbarTarget() {
+      const um = document.getElementById('ag-usage-monitor-capsule');
+      if (um && um.isConnected && um.parentElement) {
+        return { container: um.parentElement, beforeNode: um };
+      }
+      const container =
+        document.querySelector('[data-main-content-header="true"] .agy-layout-vars.flex.items-center.justify-end') ||
+        document.querySelector('[data-main-content-header="true"] .flex.items-center.justify-end') ||
+        null;
+      return container ? { container, beforeNode: null } : null;
     }
 
     function ensureTriggerButton() {
@@ -2518,13 +2634,11 @@ export function buildInjectionExpression(initialPayload) {
         return;
       }
 
-      const um = document.getElementById('ag-usage-monitor-capsule');
-      const topbarTarget =
-        (um && um.parentElement) ||
-        document.querySelector('[data-main-content-header="true"] .agy-layout-vars.flex.items-center.justify-end') ||
-        null;
+      const targetInfo = resolveTopbarTarget();
+      const topbarTarget = targetInfo ? targetInfo.container : null;
+      const beforeNode = targetInfo ? targetInfo.beforeNode : null;
 
-      let btn = existing;
+      let btn = existing || cachedTriggerBtn;
       if (!btn) {
         btn = document.createElement('button');
         btn.id = TRIGGER_ID;
@@ -2537,12 +2651,13 @@ export function buildInjectionExpression(initialPayload) {
           togglePanel();
         });
       }
+      cachedTriggerBtn = btn;
 
       if (topbarTarget) {
         btn.removeAttribute('data-gwt-floating');
         if (btn.parentElement !== topbarTarget) {
-          if (um && um.parentElement === topbarTarget) {
-            topbarTarget.insertBefore(btn, um);
+          if (beforeNode && beforeNode.parentElement === topbarTarget) {
+            topbarTarget.insertBefore(btn, beforeNode);
           } else {
             topbarTarget.prepend(btn);
           }
@@ -2763,8 +2878,13 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     function isLightHost() {
-      const cls = document.body.className || '';
-      return /light/i.test(cls) && !/dark/i.test(cls);
+      const cls = document.body?.className || '';
+      if (/\\btheme-light\\b/i.test(cls) || (/light/i.test(cls) && !/dark/i.test(cls))) return true;
+      if (/\\btheme-dark\\b/i.test(cls) || (/dark/i.test(cls) && !/light/i.test(cls))) return false;
+      const cs = document.documentElement?.style?.colorScheme || '';
+      if (cs === 'light') return true;
+      if (cs === 'dark') return false;
+      return Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
     }
 
     function positionPanelHost(host) {
@@ -3572,7 +3692,12 @@ export function buildInjectionExpression(initialPayload) {
       requestAnimationFrame(() => {
         if (state.disposed) return;
         syncRouteState();
-        if (state.config?.wallpaperMode === 'follow-native') {
+        if (state.config?.enabled && getHostSlot().wallpaperMode !== 'none') {
+          ensureWallpaperRoot();
+          syncSidebarBackdropMetrics();
+        }
+        ensureTriggerButton();
+        if (getHostSlot().wallpaperMode === 'follow-native') {
           const liveNative = findNativeWallpaperSrc();
           if (liveNative && liveNative !== state.lastNativeSrc) {
             renderWallpaper();
@@ -3606,6 +3731,81 @@ export function buildInjectionExpression(initialPayload) {
       window.addEventListener('popstate', onRouteChange);
     }
 
+    function needsHostMountReconcile() {
+      const cfg = state.config || {};
+      const hostSlot = getHostSlot();
+      const shell = document.querySelector('.agy-inset-shell');
+      const root = document.getElementById(WP_ROOT_ID);
+      if (cfg.enabled && hostSlot.wallpaperMode !== 'none') {
+        if (!shell || !root || root.parentElement !== shell) return true;
+        const wrap = root.querySelector('.agy-gwt-media-wrap');
+        const first = wrap && wrap.firstElementChild;
+        const brokenImg = first && first.tagName === 'IMG' && first.complete && first.naturalWidth === 0;
+        if (!wrap || (!first && !state.inFlightMediaKey) || brokenImg) return true;
+      }
+      if (cfg.showTopbarButton) {
+        const trigger = document.getElementById(TRIGGER_ID);
+        const targetInfo = resolveTopbarTarget();
+        if (!trigger) return true;
+        if (!targetInfo) return true;
+        if (trigger.parentElement !== targetInfo.container) return true;
+      }
+      if (!leftPaneEl || !leftPaneEl.isConnected) {
+        return true;
+      }
+      return false;
+    }
+
+    let bootObserver = null;
+    let bootPollTimer = null;
+    let bootStopTimer = null;
+    let bootReconcileRaf = 0;
+
+    function stopBootReconcile() {
+      if (bootObserver) {
+        try { bootObserver.disconnect(); } catch {}
+        bootObserver = null;
+      }
+      if (bootPollTimer) {
+        clearInterval(bootPollTimer);
+        bootPollTimer = null;
+      }
+      if (bootStopTimer) {
+        clearTimeout(bootStopTimer);
+        bootStopTimer = null;
+      }
+      if (bootReconcileRaf) {
+        cancelAnimationFrame(bootReconcileRaf);
+        bootReconcileRaf = 0;
+      }
+    }
+
+    function runBootReconcileTick() {
+      if (state.disposed) return;
+      if (needsHostMountReconcile()) {
+        syncAll();
+      }
+    }
+
+    function startBootReconcile() {
+      if (state.disposed || bootObserver || bootPollTimer) return;
+      const observeRoot = document.body || document.documentElement;
+      if (observeRoot && typeof MutationObserver === 'function') {
+        bootObserver = new MutationObserver(() => {
+          if (state.disposed || bootReconcileRaf) return;
+          bootReconcileRaf = requestAnimationFrame(() => {
+            bootReconcileRaf = 0;
+            runBootReconcileTick();
+          });
+        });
+        bootObserver.observe(observeRoot, { childList: true, subtree: true });
+      }
+      bootPollTimer = setInterval(runBootReconcileTick, 200);
+      bootStopTimer = setTimeout(() => {
+        stopBootReconcile();
+      }, 12000);
+    }
+
     let healthTimer = null;
     function startHealthCheck() {
       healthTimer = setInterval(() => {
@@ -3613,15 +3813,36 @@ export function buildInjectionExpression(initialPayload) {
         syncRouteState();
         syncSidebarBackdropMetrics();
         const hostSlot = getHostSlot();
-        const missingRoot =
-          state.config.enabled && hostSlot.wallpaperMode !== 'none' && !document.getElementById(WP_ROOT_ID);
-        const missingTrigger = state.config.showTopbarButton && !document.getElementById(TRIGGER_ID);
+        const shell = document.querySelector('.agy-inset-shell');
+        const root = document.getElementById(WP_ROOT_ID);
+        const wrap = root && root.querySelector('.agy-gwt-media-wrap');
+        const firstMedia = wrap && wrap.firstElementChild;
+        const brokenImg = Boolean(
+          firstMedia && firstMedia.tagName === 'IMG' && firstMedia.complete && firstMedia.naturalWidth === 0
+        );
+        const missingOrMisplacedRoot =
+          state.config.enabled &&
+          hostSlot.wallpaperMode !== 'none' &&
+          (!root || (shell && root.parentElement !== shell) || (!firstMedia && !state.inFlightMediaKey) || brokenImg);
+        const trigger = document.getElementById(TRIGGER_ID);
+        const topbarInfo = resolveTopbarTarget();
+        const missingOrMisplacedTrigger =
+          state.config.showTopbarButton &&
+          (!trigger || (topbarInfo && trigger.parentElement !== topbarInfo.container));
         const liveNative = hostSlot.wallpaperMode === 'follow-native' ? findNativeWallpaperSrc() : '';
         const nativeChanged = Boolean(liveNative && liveNative !== state.lastNativeSrc);
-        if (missingRoot || missingTrigger || nativeChanged) {
+        const modeDrifted = isLightHost() !== lastObservedLight;
+        if (modeDrifted) {
+          lastObservedLight = isLightHost();
+        }
+        if (brokenImg) {
+          state.lastMediaKey = '';
+          state.inFlightMediaKey = '';
+        }
+        if (missingOrMisplacedRoot || missingOrMisplacedTrigger || nativeChanged || modeDrifted) {
           syncAll();
         }
-      }, 5000);
+      }, 2000);
     }
 
     let sidebarResizeObserver = null;
@@ -3847,6 +4068,7 @@ export function buildInjectionExpression(initialPayload) {
     startHealthCheck();
 
     syncAll();
+    startBootReconcile();
 
     window.__agyGlassTheme = {
       version: state.version,
@@ -3874,6 +4096,9 @@ export function buildInjectionExpression(initialPayload) {
       },
       dispose() {
         state.disposed = true;
+        cachedWallpaperRoot = null;
+        cachedTriggerBtn = null;
+        stopBootReconcile();
         if (healthTimer) {
           clearInterval(healthTimer);
           healthTimer = null;

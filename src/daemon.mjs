@@ -17,7 +17,9 @@ import { BUNDLE_VERSION, buildDisposeExpression, buildInjectionExpression, build
 import { CONFIG_FILE, DATA_DIR, resolveLeaseFilePath } from './paths.mjs';
 
 const SYNC_ACTIVE_INTERVAL_MS = 15_000;
-const SYNC_IDLE_INTERVAL_MS = 5_000;
+const SYNC_BOOT_INTERVAL_MS = 400;
+const SYNC_BOOT_WINDOW_MS = 12_000;
+const SYNC_IDLE_INTERVAL_MS = 2_000;
 const LEASE_TTL_MS = 25_000;
 export const STANDBY_EXIT_CODE = 75;
 
@@ -340,10 +342,15 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
     process.exit(0);
   }
 
+  const startedAtMs = Date.now();
+
   function scheduleNextSync() {
     if (shuttingDown || once) return;
     if (syncTimer) clearTimeout(syncTimer);
-    const delay = lastStatus.injectedCount > 0 ? SYNC_ACTIVE_INTERVAL_MS : SYNC_IDLE_INTERVAL_MS;
+    let delay = SYNC_ACTIVE_INTERVAL_MS;
+    if (lastStatus.injectedCount <= 0) {
+      delay = Date.now() - startedAtMs < SYNC_BOOT_WINDOW_MS ? SYNC_BOOT_INTERVAL_MS : SYNC_IDLE_INTERVAL_MS;
+    }
     syncTimer = setTimeout(async () => {
       syncTimer = null;
       await syncTargets(false);

@@ -2,6 +2,18 @@
 
 本文件记录 Glass Wallpaper Theme 的版本演进与关键变更。`v1.0.0` 至 `v2.0.12` 阶段为本地原地开发，在 `v2.0.12` 建立首个 Git 基线并按真实开发记录归档；自 `v2.1.0` 起按提交与标签完整追踪。
 
+## v2.2.5
+
+### 极速冷启、挂载自愈与路由同步
+- 抽离共用进程托管模块 `src/daemon-supervisor.mjs`，`sidecar-entry.mjs` 在桌面端启动阶段即刻拉起 `daemon.mjs`，`mcp-entry.mjs` 通过共享租约自动静默候命并在无 Sidecar 的 IDE 环境中接管；`daemon.mjs` 启动前 12 秒采用 400ms 快速窗口探测，大幅缩短冷启注入耗时。
+- `page-bundle.mjs` 仅在 `.agy-inset-shell` 直接包含 `#agy-gwt-wallpaper-root` 时启用底色兜底，未迁入前保持透明；`ensureWallpaperRoot` 直接迁移既有壁纸容器节点保留已解码画面；图片加载异常时自动清空失效缓存键并清理坏图节点。
+- 启动后前 12 秒持续运行轻量 `MutationObserver` 与 `200ms` 挂载守护，并缓存已解码的壁纸容器与顶栏按钮引用；即使 React 首屏水合重建 `.agy-inset-shell` 卸载节点，也可在单帧内零重载复挂，同时常态巡检间隔收紧至 2 秒，消除冷启动 5 秒白屏。
+
+### 预设高亮、工作中状态气泡与侧栏面板一致性
+- 补全浅色悬浮面板 `.panel.light` 下 `.preset-btn.active`、`.btn.primary`、`.dropzone:hover`、`.wp-card.active`、`.cp-hex:focus` 与 `.cp-eye:hover` 选择器优先级，同步强化双端面板选中预设的主题色填充与内描边对比度；顶栏快捷图标改为透明无框样式，与原生顶栏图标一致。
+- 将对话启动与轮次处理阶段位于 `[data-testid="agent-response"]` 之外的 `[data-testid="agent-loading"]` 与 `[data-testid="live-status-row"]` 纳入液态玻璃气泡，紧邻非空回复时无缝向下承接，空对话或空轮次启动时独立呈圆角磨砂气泡；统一外部状态条左右内边距为 `26px`，与回复正文及工作步骤文字左侧 `27px` 基准线严格对齐。
+- `launcher.mjs` 调整 macOS 启动器复用优先级，轻量 CDP 启动器优先于桌面宠物启动器；侧栏面板 `ui/settings-panel.html` 以 `!important` 覆盖宿主 `/preload.js` 注入的 `body` 行内底色与零内边距，在侧栏玻璃模式下保持 `color-scheme: normal` 与透明底面透出壁纸，并将外边距迁至 `#app`、顶栏标题与卡片内容严格左右对齐，同步替换圆角拨动开关、展示实际 CDP 端口、支持预设极性预对齐与窗口聚焦状态同步。
+
 ## v2.2.4
 
 ### 全窗口 16:9 角色壁纸与动静态适配

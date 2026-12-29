@@ -19,22 +19,32 @@
     @media (prefers-color-scheme: light) {
       :root {
         --bg: transparent;
-        --surface: rgba(255, 255, 255, 0.62);
+        --surface: rgba(255, 255, 255, 0.54);
         --border: rgba(15, 23, 42, 0.12);
         --text: #111827;
       }
     }
     * { box-sizing: border-box; }
     html, body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
+      margin: 0 !important;
+      padding: 0 !important;
+      background: var(--bg) !important;
+      background-color: var(--bg) !important;
+      color: var(--text) !important;
+    }
+    html[data-gwt-transparent="1"],
+    html[data-gwt-transparent="1"] body {
+      color-scheme: normal !important;
+      background: transparent !important;
+      background-color: transparent !important;
     }
     body {
-      padding: 16px;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
       font-size: 13px;
       line-height: 1.45;
+    }
+    #app {
+      padding: 14px 16px 20px;
     }
     .card {
       background-color: var(--surface);
@@ -51,7 +61,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 12px;
+      padding: 2px 14px 4px;
+      margin-bottom: 10px;
     }
     h1 { font-size: 15px; margin: 0; font-weight: 600; }
     h2 { font-size: 12px; margin: 0 0 10px; font-weight: 600; opacity: 0.85; }
@@ -99,10 +110,16 @@
       padding: 7px 10px;
       font-size: 12px;
       cursor: pointer;
+      transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+    }
+    .preset-btn:hover:not(.active) {
+      border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
+      background: rgba(128, 128, 128, 0.16);
     }
     .preset-btn.active, .btn.primary {
       border-color: var(--accent);
-      background: color-mix(in oklab, var(--accent) 26%, transparent);
+      background: color-mix(in oklab, var(--accent) 30%, transparent);
+      box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 42%, transparent);
       font-weight: 600;
     }
     .slider-row { margin-bottom: 10px; }
@@ -113,7 +130,46 @@
       font-size: 12px;
       margin-bottom: 4px;
     }
-    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 36px;
+      height: 20px;
+      flex-shrink: 0;
+    }
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+    .switch span {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.38);
+      transition: background-color 140ms ease;
+      cursor: pointer;
+    }
+    .switch span::after {
+      content: "";
+      position: absolute;
+      left: 2px;
+      top: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+      transition: transform 140ms ease;
+    }
+    .switch input:checked + span {
+      background: var(--accent);
+    }
+    .switch input:checked + span::after {
+      transform: translateX(16px);
+    }
     .dropzone {
       display: flex;
       align-items: center;
@@ -496,6 +552,17 @@
       const satNorm = Math.max(0, Math.min(1, Number(slot.glassSaturation ?? 0.45)));
       const satVal = (1 + satNorm * 0.55).toFixed(2);
       const fmtA = (n) => Math.max(0, Math.min(1, Math.round(n * 1000) / 1000));
+      const showGlassBg =
+        IS_SIDECAR && c.enabled !== false && slot.wallpaperMode !== 'none' && slot.extendSidebar !== false;
+      if (showGlassBg) {
+        root.setAttribute('data-gwt-transparent', '1');
+        root.style.colorScheme = 'normal';
+        root.style.setProperty('--bg', 'transparent');
+      } else {
+        root.removeAttribute('data-gwt-transparent');
+        root.style.colorScheme = isLight ? 'light' : 'dark';
+        if (seeds) root.style.setProperty('--bg', seeds.sidebar || seeds.background);
+      }
       if (seeds) {
         root.style.setProperty('--accent', seeds.primary);
         root.style.setProperty('--text', seeds.foreground);
@@ -505,7 +572,8 @@
             ? `color-mix(in oklab, rgba(255,255,255,${fmtA(0.34 + 0.42 * sp)}) 72%, ${seeds.cardBorder || seeds.border})`
             : `color-mix(in oklab, rgba(255,255,255,${fmtA(0.12 + 0.22 * sp)}) 62%, ${seeds.cardBorder || seeds.border})`
         );
-        root.style.setProperty('--surface', `color-mix(in oklab, ${seeds.card} ${sbPct}%, transparent)`);
+        const cardMixPct = showGlassBg ? sbPct : Math.max(isLight ? 72 : 58, sbPct);
+        root.style.setProperty('--surface', `color-mix(in oklab, ${seeds.card} ${cardMixPct}%, transparent)`);
       }
       root.style.setProperty('--card-blur', blurPx + 'px');
       root.style.setProperty('--card-radius', radPx + 'px');
@@ -643,14 +711,16 @@
           : '深色外观当前使用了浅色壁纸，运行时将临时启用浅色文字保底，建议移至浅色槽位或更换暗色壁纸'
         : '';
 
+      const prevScrollY = window.scrollY || 0;
       const launcherLabel = escapeHtml(l.preferredLauncher ? l.preferredLauncher.name : '');
+      const portLabel = l.livePorts && l.livePorts.length ? ('端口 ' + escapeHtml(l.livePorts[0])) : '';
       const safeNotice = escapeHtml(state.notice);
       const safeError = escapeHtml(state.error);
       const cdpCard = l.cdpConnected
         ? `<div class="card cdp-bar">
             <div class="cdp-head">
               <div><span class="cdp-dot ok"></span><strong>CDP 已连接</strong></div>
-              <span style="opacity:0.75;font-size:12px">${launcherLabel || ('端口 ' + escapeHtml(l.livePorts?.[0] || ''))}</span>
+              <span style="opacity:0.75;font-size:12px">${portLabel}</span>
             </div>
             ${!l.hasExternalLauncher && !l.hasOwnLauncher ? `<div class="cdp-actions"><button class="btn" id="btn-install-launcher">生成启动器</button></div>` : ''}
             ${safeNotice ? `<div class="cdp-msg">${safeNotice}</div>` : ''}
@@ -659,7 +729,7 @@
             <div class="cdp-head">
               <div><span class="cdp-dot warn"></span><strong>未开启 CDP 调试端口</strong></div>
             </div>
-            ${l.hasExternalLauncher ? `<div class="cdp-msg">已检测到兼容启动器：${launcherLabel}</div>` : ''}
+            ${l.hasExternalLauncher && launcherLabel ? `<div class="cdp-msg">已检测到兼容启动器：${launcherLabel}</div>` : ''}
             <div class="cdp-actions">
               <button class="btn primary" id="btn-relaunch-debug">重启并开启调试</button>
               ${!l.hasExternalLauncher && !l.hasOwnLauncher ? `<button class="btn" id="btn-install-launcher">生成启动器</button>` : ''}
@@ -670,14 +740,14 @@
       app.innerHTML = `
         <div class="top">
           <h1>Glass Wallpaper Theme</h1>
-          <label><input type="checkbox" id="chk-enabled" ${c.enabled ? 'checked' : ''}/> 启用</label>
+          <label class="switch" title="启用"><input type="checkbox" id="chk-enabled" ${c.enabled ? 'checked' : ''}/><span></span></label>
         </div>
 
         ${cdpCard}
 
         <div class="card">
           <h2>外观槽位</h2>
-          <div class="row"><span>深浅外观共用一套参数</span><input type="checkbox" id="chk-share-wp" ${c.shareWallpaperAcrossModes ? 'checked' : ''}/></div>
+          <div class="row"><span>深浅外观共用一套参数</span><label class="switch"><input type="checkbox" id="chk-share-wp" ${c.shareWallpaperAcrossModes ? 'checked' : ''}/><span></span></label></div>
           ${!c.shareWallpaperAcrossModes ? `
           <div class="seg" style="margin-bottom:0">
             <button data-edit-slot="light" class="${editMode === 'light' ? 'active' : ''}">${sysMode === 'light' ? '<span class="slot-dot"></span>' : ''}浅色外观</button>
@@ -710,14 +780,14 @@
             }).join('')}</div>` : ''}
           ` : ''}
           ${slot.wallpaperMode !== 'none' && (slot.wallpaperMode !== 'custom' || Boolean(slot.customWallpaperPath)) && supportsMotion ? `
-          <div class="row" style="margin-top:8px"><span>动态效果</span><input type="checkbox" id="chk-motion" ${slot.motionMode === 'dynamic' ? 'checked' : ''}/></div>` : ''}
+          <div class="row" style="margin-top:8px"><span>动态效果</span><label class="switch"><input type="checkbox" id="chk-motion" ${slot.motionMode === 'dynamic' ? 'checked' : ''}/><span></span></label></div>` : ''}
           ${conflictMsg ? `<div class="conflict-tip">${escapeHtml(conflictMsg)}</div>` : ''}
           ${safeError ? `<div class="err">${safeError}</div>` : ''}
         </div>
 
         <div class="card">
           <h2>主题配色</h2>
-          <div class="row"><span>启用自适应主题色</span><input type="checkbox" id="chk-auto-color" ${c.autoThemeColor !== false ? 'checked' : ''}/></div>
+          <div class="row"><span>启用自适应主题色</span><label class="switch"><input type="checkbox" id="chk-auto-color" ${c.autoThemeColor !== false ? 'checked' : ''}/><span></span></label></div>
           ${c.autoThemeColor !== false ? (() => {
             const swatches = slot.extractedPalette?.swatches || [];
             const ov = String(slot.accentOverride || '').toUpperCase();
@@ -784,7 +854,7 @@
 
         <div class="card">
           <h2>侧边栏延伸</h2>
-          <div class="row"><span>壁纸扩展到侧边栏</span><input type="checkbox" id="chk-sb" ${slot.extendSidebar !== false ? 'checked' : ''}/></div>
+          <div class="row"><span>壁纸扩展到侧边栏</span><label class="switch"><input type="checkbox" id="chk-sb" ${slot.extendSidebar !== false ? 'checked' : ''}/><span></span></label></div>
           <div class="slider-row">
             <div class="slider-head"><span>侧边栏遮罩透明度</span><span id="v-sb">${Math.round((1 - (slot.sidebarOpacity ?? 0.22)) * 100)}%</span></div>
             <input type="range" id="r-sb" min="0" max="100" value="${Math.round((1 - (slot.sidebarOpacity ?? 0.22)) * 100)}"/>
@@ -797,8 +867,8 @@
 
         <div class="card">
           <h2>回复磨砂气泡</h2>
-          <div class="row"><span>每次回复添加磨砂气泡</span><input type="checkbox" id="chk-ab" ${slot.assistantBubbleEnabled !== false ? 'checked' : ''}/></div>
-          <div class="row"><span>同步用户输入气泡磨砂</span><input type="checkbox" id="chk-ub" ${slot.syncUserBubble !== false ? 'checked' : ''}/></div>
+          <div class="row"><span>每次回复添加磨砂气泡</span><label class="switch"><input type="checkbox" id="chk-ab" ${slot.assistantBubbleEnabled !== false ? 'checked' : ''}/><span></span></label></div>
+          <div class="row"><span>同步用户输入气泡磨砂</span><label class="switch"><input type="checkbox" id="chk-ub" ${slot.syncUserBubble !== false ? 'checked' : ''}/><span></span></label></div>
           <div class="slider-row">
             <div class="slider-head"><span>气泡透明度</span><span id="v-bb">${Math.round((1 - (slot.bubbleOpacity ?? 0.56)) * 100)}%</span></div>
             <input type="range" id="r-bb" min="0" max="100" value="${Math.round((1 - (slot.bubbleOpacity ?? 0.56)) * 100)}"/>
@@ -832,6 +902,7 @@
         render();
       });
       document.querySelectorAll('[data-edit-slot]').forEach((b) => b.addEventListener('click', () => {
+        if (Object.keys(pendingSliderPatch).length > 0) updateSlider({}, true);
         state.editMode = b.dataset.editSlot === 'light' ? 'light' : 'dark';
         state.pickerOpen = false;
         render();
@@ -929,12 +1000,52 @@
       document.getElementById('chk-ab')?.addEventListener('change', (e) => update({ assistantBubbleEnabled: e.target.checked }, true));
       document.getElementById('chk-ub')?.addEventListener('change', (e) => update({ syncUserBubble: e.target.checked }, true));
 
-      document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { update({ wallpaperMode: b.dataset.mode }, true); render(); }));
+      document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+        if (slot.wallpaperMode === b.dataset.mode) return;
+        update({ wallpaperMode: b.dataset.mode }, true);
+        render();
+      }));
       document.getElementById('chk-motion')?.addEventListener('change', (e) => { update({ motionMode: e.target.checked ? 'dynamic' : 'static' }, true); render(); });
       document.querySelectorAll('[data-fit]').forEach((b) => b.addEventListener('click', () => { update({ wallpaperFit: b.dataset.fit }, true); render(); }));
       document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
-        if (slot.wallpaperMode === 'preset' && slot.presetId === b.dataset.preset) return;
-        update({ wallpaperMode: 'preset', presetId: b.dataset.preset }, true);
+        const targetId = b.dataset.preset;
+        if (slot.wallpaperMode === 'preset' && slot.presetId === targetId) {
+          const needsReset =
+            (slot.wallpaperFit || 'cover') !== 'cover' ||
+            Number(slot.wallpaperScale ?? 1) !== 1 ||
+            Number(slot.wallpaperOffsetX || 0) !== 0 ||
+            Number(slot.wallpaperOffsetY || 0) !== 0;
+          if (!needsReset) return;
+          update({ wallpaperFit: 'cover', wallpaperScale: 1, wallpaperOffsetX: 0, wallpaperOffsetY: 0 }, true);
+          render();
+          return;
+        }
+        const presetMeta = (state.presets || []).find((p) => p.id === targetId);
+        const expectedTone =
+          editMode === 'light'
+            ? (presetMeta?.lightTone || presetMeta?.defaultTone || '')
+            : (presetMeta?.defaultTone || '');
+        applyLocalSlotPatch(
+          {
+            extractedPalette: {
+              ...(slot.extractedPalette || {}),
+              sourceKey: '',
+              tone: expectedTone,
+            },
+          },
+          editMode
+        );
+        update(
+          {
+            wallpaperMode: 'preset',
+            presetId: targetId,
+            wallpaperFit: 'cover',
+            wallpaperScale: 1,
+            wallpaperOffsetX: 0,
+            wallpaperOffsetY: 0,
+          },
+          true
+        );
         render();
       }));
 
@@ -1079,20 +1190,41 @@
           render();
         }
       });
+
+      if (prevScrollY > 0) {
+        window.scrollTo(0, prevScrollY);
+      }
     }
 
-    api('/api/state').then((data) => {
-      state.config = data.config || {};
-      state.assets = data.assets || null;
-      state.asset = data.asset || null;
-      state.themes = data.themes || null;
-      state.launcher = data.launcher || null;
-      state.presets = data.presets || [];
-      state.userWallpapers = data.userWallpapers || [];
-      state.editMode = getSystemMode();
-      applyPanelThemeTokens();
-      render();
+    function refreshState(initEditMode = false) {
+      return api('/api/state').then((data) => {
+        state.config = data.config || {};
+        state.assets = data.assets || null;
+        state.asset = data.asset || null;
+        state.themes = data.themes || null;
+        state.launcher = data.launcher || null;
+        state.presets = data.presets || [];
+        state.userWallpapers = data.userWallpapers || [];
+        if (initEditMode || !state.editMode) state.editMode = getSystemMode();
+        applyPanelThemeTokens();
+        render();
+      }).catch(() => {});
+    }
+
+    void refreshState(true);
+    window.addEventListener('focus', () => {
+      if (Object.keys(pendingSliderPatch).length === 0) void refreshState(false);
     });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && Object.keys(pendingSliderPatch).length === 0) void refreshState(false);
+    });
+    if (window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => {
+        state.editMode = getSystemMode();
+        applyPanelThemeTokens();
+        render();
+      });
+    }
   </script>
 </body>
 </html>

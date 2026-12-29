@@ -2,6 +2,14 @@
 
 本文件记录 Glass Wallpaper Theme 的版本演进与关键变更。`v1.0.0` 至 `v2.0.12` 阶段为本地原地开发，在 `v2.0.12` 建立首个 Git 基线并按真实开发记录归档；自 `v2.1.0` 起按提交与标签完整追踪。
 
+## v2.2.7
+
+### 长对话 GPU 合成层控制与全站边缘白边修复
+- `page-bundle.mjs` 将 `[data-testid="agent-response"]`、`[data-testid="idle-status-text"]` 与 `[data-testid="agent-loading"]` 的磨砂背景直接应用在容器本身，移除 `::before` 负层级叠加引发的单气泡三倍 `Overlap` 合成层膨胀。
+- 新增基于 `IntersectionObserver` 的离屏气泡磨砂按需释放机制，长对话中仅视口附近气泡持有 `backdrop-filter` 合成层，无论轮次数量增长多少均维持恒定层数与显存占用；右侧边栏内子智能体与支线提问气泡复用整栏 `.agy-gwt-sb-right` 磨砂底面，免除双重 `backdrop-filter` 叠加。
+- 移除 `.agy-gwt-media-wrap` 静态默认态下的 `will-change: transform` 与空 `translate3d`，并将 `.agy-gwt-sb-tint` 合并至 `.agy-gwt-sb-blur` 单层羽化，大幅削减全屏 `Overlap` 冗余图层。
+- 隐藏主对话、子智能体、支线提问、窄顶栏与模型列表在壁纸上呈实色白边的边缘渐变遮罩，并为未启用底部透明遮罩的滚动容器补齐 48px `mask-image` 渐隐，消除气泡在输入框圆角上方硬裁切露角。
+
 ## v2.2.6
 
 ### 单守护进程原子锁与零闪烁端口同步

@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.2.6';
+export const BUNDLE_VERSION = '2.2.7';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -36,10 +36,8 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell >
   inset: 0;
   opacity: var(--gwt-wp-opacity, 0.85);
   filter: var(--gwt-wp-filter, none);
-  transform: translate3d(var(--gwt-wp-tx, 0%), var(--gwt-wp-ty, 0%), 0) scale(var(--gwt-wp-scale, 1));
+  transform: var(--gwt-wp-transform, none);
   transform-origin: center center;
-  will-change: transform;
-  backface-visibility: hidden;
   contain: strict;
 }
 
@@ -85,11 +83,11 @@ html:not([data-agy-gwt-sidebar="1"]) #agy-gwt-wallpaper-root .agy-gwt-sb-backdro
   transform: translate3d(384px, 0, 0);
 }
 
-#agy-gwt-wallpaper-root .agy-gwt-sb-blur,
-#agy-gwt-wallpaper-root .agy-gwt-sb-tint {
+#agy-gwt-wallpaper-root .agy-gwt-sb-blur {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  background-color: var(--gwt-sb-base);
 }
 
 #agy-gwt-wallpaper-root .agy-gwt-sb-left .agy-gwt-sb-blur {
@@ -119,20 +117,6 @@ html:not([data-agy-gwt-sidebar="1"]) #agy-gwt-wallpaper-root .agy-gwt-sb-backdro
   );
 }
 
-#agy-gwt-wallpaper-root .agy-gwt-sb-left .agy-gwt-sb-tint {
-  background: linear-gradient(
-    to right,
-    var(--gwt-sb-base) 0px,
-    var(--gwt-sb-base) calc(100% - 88px),
-    color-mix(in oklab, var(--gwt-sb-base) 92%, transparent) calc(100% - 76px),
-    color-mix(in oklab, var(--gwt-sb-base) 74%, transparent) calc(100% - 62px),
-    color-mix(in oklab, var(--gwt-sb-base) 48%, transparent) calc(100% - 46px),
-    color-mix(in oklab, var(--gwt-sb-base) 24%, transparent) calc(100% - 30px),
-    color-mix(in oklab, var(--gwt-sb-base) 8%, transparent) calc(100% - 16px),
-    transparent 100%
-  );
-}
-
 #agy-gwt-wallpaper-root .agy-gwt-sb-right .agy-gwt-sb-blur {
   backdrop-filter: var(--gwt-lg-sidebar-backdrop, var(--gwt-sidebar-backdrop, none));
   -webkit-backdrop-filter: var(--gwt-lg-sidebar-backdrop, var(--gwt-sidebar-backdrop, none));
@@ -156,20 +140,6 @@ html:not([data-agy-gwt-sidebar="1"]) #agy-gwt-wallpaper-root .agy-gwt-sb-backdro
     rgba(0, 0, 0, 0.44) calc(100% - 36px),
     rgba(0, 0, 0, 0.2) calc(100% - 20px),
     rgba(0, 0, 0, 0.06) calc(100% - 8px),
-    transparent 100%
-  );
-}
-
-#agy-gwt-wallpaper-root .agy-gwt-sb-right .agy-gwt-sb-tint {
-  background: linear-gradient(
-    to left,
-    var(--gwt-sb-base) 0px,
-    var(--gwt-sb-base) calc(100% - 88px),
-    color-mix(in oklab, var(--gwt-sb-base) 92%, transparent) calc(100% - 76px),
-    color-mix(in oklab, var(--gwt-sb-base) 74%, transparent) calc(100% - 62px),
-    color-mix(in oklab, var(--gwt-sb-base) 48%, transparent) calc(100% - 46px),
-    color-mix(in oklab, var(--gwt-sb-base) 24%, transparent) calc(100% - 30px),
-    color-mix(in oklab, var(--gwt-sb-base) 8%, transparent) calc(100% - 16px),
     transparent 100%
   );
 }
@@ -203,6 +173,28 @@ html[data-agy-gwt-hidden="1"] #agy-gwt-wallpaper-root .agy-gwt-motion-glow {
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell:has(> #agy-gwt-wallpaper-root) [data-plugin-theme-wallpaper],
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .agy-inset-shell:has(> #agy-gwt-wallpaper-root) [data-strong-contrast-veil] {
   display: none !important;
+}
+
+/* 隐藏主对话、子智能体、支线提问、顶栏与模型列表在壁纸上呈实色白边的边缘渐变遮罩 */
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-testid="autoscroll-top-fade"],
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-testid="model-selector-scroll-fade"],
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-main-content-body="true"] .pointer-events-none.absolute.bottom-0[style*="linear-gradient"],
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-side-panel-body="true"] .pointer-events-none.absolute.bottom-0[style*="linear-gradient"],
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-main-content-header="true"] .pointer-events-none.absolute[style*="linear-gradient"] {
+  display: none !important;
+}
+
+/* 为主对话、子智能体与支线提问滚动区补齐底部透明渐隐 mask-image，消除气泡在输入框圆角上方硬裁切白角 */
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-main-content-body="true"] [data-testid="autoscroll-viewport"]:not([style*="mask-image"]),
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-side-panel-body="true"] [data-testid="autoscroll-viewport"]:not([style*="mask-image"]) {
+  -webkit-mask-image: linear-gradient(black 0px, black calc(100% - 48px), transparent) !important;
+  mask-image: linear-gradient(black 0px, black calc(100% - 48px), transparent) !important;
+}
+
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-main-content-body="true"] [data-testid="autoscroll-viewport"][style*="mask-image"]:not([style*="calc(100%"]),
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-side-panel-body="true"] [data-testid="autoscroll-viewport"][style*="mask-image"]:not([style*="calc(100%"]) {
+  -webkit-mask-image: linear-gradient(transparent, black 28px, black calc(100% - 48px), transparent) !important;
+  mask-image: linear-gradient(transparent, black 28px, black calc(100% - 48px), transparent) !important;
 }
 
 /* 将全窗口壁纸无缝透出到主内容区与侧边栏，解除对话区内部 isolate 截断以确保气泡磨砂生效 */
@@ -641,7 +633,7 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-tiling-pane]
   background-image: none !important;
 }
 
-/* 助手每次回复的纯 CSS 液态玻璃气泡，磨砂层置于 ::before 避免阻断上方选字浮层菜单的 backdrop-filter */
+/* 助手每次回复的纯 CSS 液态玻璃气泡，直接作用于容器本身避免 z-index:-1 伪元素触发三倍合成层 */
 html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)) {
   position: relative;
   contain: layout style;
@@ -649,25 +641,12 @@ html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="a
   margin-top: 6px !important;
   margin-bottom: 12px !important;
   border-radius: var(--gwt-bubble-radius, 20px) !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent) !important;
+  background-image: var(--gwt-lg-sheen, none) !important;
+  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
+  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
   border: 1px solid var(--gwt-lg-border, var(--glass-border, rgba(255, 255, 255, 0.24))) !important;
   box-shadow: var(--gwt-lg-card-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.35)) !important;
-}
-
-html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty))::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: inherit;
-  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent);
-  background-image: var(--gwt-lg-sheen, none);
-  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
-  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
 }
 
 /* 当回复下方紧跟后台运行状态条时，无缝收平底边并向下承接为同一磨砂气泡 */
@@ -701,24 +680,12 @@ html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="a
   padding: 6px 26px 12px 26px !important;
   margin: 0 0 10px 0 !important;
   border-radius: 0 0 var(--gwt-bubble-radius, 20px) var(--gwt-bubble-radius, 20px) !important;
-  background-color: transparent !important;
+  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent) !important;
   background-image: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
+  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
   border: 1px solid var(--gwt-lg-border, var(--glass-border, rgba(255, 255, 255, 0.24))) !important;
   border-top: none !important;
-}
-
-html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)) + fieldset [data-testid="idle-status-text"]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: inherit;
-  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent);
-  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
-  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
 }
 
 html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:not(:has(> :not(.sr-only):not(:empty))) + fieldset [data-testid="idle-status-text"] {
@@ -731,25 +698,12 @@ html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="a
   padding: 12px 26px !important;
   margin: 6px 0 10px 0 !important;
   border-radius: var(--gwt-bubble-radius, 20px) !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent) !important;
+  background-image: var(--gwt-lg-sheen, none) !important;
+  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
+  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
   border: 1px solid var(--gwt-lg-border, var(--glass-border, rgba(255, 255, 255, 0.24))) !important;
   box-shadow: var(--gwt-lg-card-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.35)) !important;
-}
-
-html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:not(:has(> :not(.sr-only):not(:empty))) + fieldset [data-testid="idle-status-text"]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: inherit;
-  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent);
-  background-image: var(--gwt-lg-sheen, none);
-  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
-  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
 }
 
 /* 对话启动或轮次处理中的外部状态提示统一纳入液态玻璃气泡 */
@@ -763,37 +717,21 @@ html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="a
   padding: 12px 26px !important;
   margin: 6px 0 10px 0 !important;
   border-radius: var(--gwt-bubble-radius, 20px) !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent) !important;
+  background-image: var(--gwt-lg-sheen, none) !important;
+  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
+  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
   border: 1px solid var(--gwt-lg-border, var(--glass-border, rgba(255, 255, 255, 0.24))) !important;
   box-shadow: var(--gwt-lg-card-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.35)) !important;
-}
-
-html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-loading"]:not([data-testid="agent-response"] *)::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: inherit;
-  background-color: color-mix(in oklab, var(--glass, var(--card, #202330)) var(--gwt-bubble-opacity-pct, 56%), transparent);
-  background-image: var(--gwt-lg-sheen, none);
-  backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
-  -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px));
 }
 
 html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)) + [data-testid="agent-loading"] {
   padding: 6px 26px 12px 26px !important;
   margin: 0 0 10px 0 !important;
   border-radius: 0 0 var(--gwt-bubble-radius, 20px) var(--gwt-bubble-radius, 20px) !important;
+  background-image: none !important;
   border-top: none !important;
   box-shadow: none !important;
-}
-
-html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)) + [data-testid="agent-loading"]::before {
-  background-image: none;
 }
 
 html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="live-status-row"]:not([data-testid="agent-response"] *) > .bg-muted {
@@ -864,6 +802,27 @@ html[data-agy-gwt-active="1"][data-agy-gwt-sync-user-bubble="1"] .surface-compos
   background-image: var(--gwt-lg-sheen, none) !important;
   backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
   -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
+}
+
+/* 离屏气泡释放 GPU backdrop-filter 合成层，长对话下保持恒定显存与高帧率 */
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"][data-gwt-offscreen="1"]:has(> :not(.sr-only):not(:empty)),
+html[data-agy-gwt-active="1"][data-agy-gwt-sync-user-bubble="1"] [data-testid="user-message-bubble"][data-gwt-offscreen="1"],
+html[data-agy-gwt-active="1"][data-agy-gwt-sync-user-bubble="1"] .agy-user-bubble[data-gwt-offscreen="1"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 右侧边栏已由 .agy-gwt-sb-right 提供整栏磨砂背景，内部子智能体与支线提问气泡免除双重 backdrop-filter 叠加 */
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sidebar="1"][data-agy-gwt-assistant-bubble="1"] [data-side-panel-body="true"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)),
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sidebar="1"][data-agy-gwt-assistant-bubble="1"] [data-side-panel-body="true"] [data-testid="agent-loading"]:not([data-testid="agent-response"] *),
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sidebar="1"][data-agy-gwt-assistant-bubble="1"] [data-side-panel-body="true"] [data-testid="agent-response"] + fieldset [data-testid="idle-status-text"],
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sidebar="1"][data-agy-gwt-assistant-bubble="1"] [data-side-panel-body="true"] [data-testid="live-status-row"]:not([data-testid="agent-response"] *) > .bg-muted,
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sidebar="1"][data-agy-gwt-sync-user-bubble="1"] [data-side-panel-body="true"] [data-testid="user-message-bubble"],
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sidebar="1"][data-agy-gwt-sync-user-bubble="1"] [data-side-panel-body="true"] .agy-user-bubble,
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sidebar="1"][data-agy-gwt-sync-user-bubble="1"] [data-side-panel-body="true"] .surface-composer > .surface-composer-card,
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sidebar="1"] [data-side-panel-body="true"] .artifact-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* 顶栏快捷设置按钮 */
@@ -1810,10 +1769,7 @@ export function buildInjectionExpression(initialPayload) {
           sb.className = 'agy-gwt-sb-backdrop agy-gwt-sb-' + side;
           const blurEl = document.createElement('div');
           blurEl.className = 'agy-gwt-sb-blur';
-          const tint = document.createElement('div');
-          tint.className = 'agy-gwt-sb-tint';
           sb.appendChild(blurEl);
-          sb.appendChild(tint);
           root.appendChild(sb);
         }
       }
@@ -2051,14 +2007,22 @@ export function buildInjectionExpression(initialPayload) {
       const blurPx = Number(slot.wallpaperBlur || 0);
       const userScale = Number(slot.wallpaperScale ?? 1);
       const effectiveScale = Math.round(userScale * (blurPx > 0 ? 1.05 : 1) * 1000) / 1000;
+      const offsetX = Number(slot.wallpaperOffsetX || 0);
+      const offsetY = Number(slot.wallpaperOffsetY || 0);
       const sbBlur = Number(slot.sidebarBlur ?? 6);
       const bbBlur = Number(slot.bubbleBlur ?? 8);
       setHtmlVar('--gwt-wp-opacity', String(slot.wallpaperOpacity ?? 0.85));
       setHtmlVar('--gwt-wp-blur', blurPx + 'px');
       setHtmlVar('--gwt-wp-filter', blurPx > 0 ? 'blur(' + blurPx + 'px)' : 'none');
       setHtmlVar('--gwt-wp-scale', String(effectiveScale));
-      setHtmlVar('--gwt-wp-tx', Number(slot.wallpaperOffsetX || 0) + '%');
-      setHtmlVar('--gwt-wp-ty', Number(slot.wallpaperOffsetY || 0) + '%');
+      setHtmlVar('--gwt-wp-tx', offsetX + '%');
+      setHtmlVar('--gwt-wp-ty', offsetY + '%');
+      setHtmlVar(
+        '--gwt-wp-transform',
+        effectiveScale === 1 && offsetX === 0 && offsetY === 0
+          ? 'none'
+          : 'translate3d(' + offsetX + '%, ' + offsetY + '%, 0) scale(' + effectiveScale + ')'
+      );
       setHtmlVar('--gwt-wp-dim-pct', Math.round((slot.wallpaperDim ?? 0.14) * 100) + '%');
       setHtmlVar('--gwt-wp-fit', slot.wallpaperFit || 'cover');
       setHtmlVar('--gwt-sidebar-tint-pct', Math.round((slot.sidebarOpacity ?? 0.22) * 100) + '%');
@@ -2818,6 +2782,12 @@ export function buildInjectionExpression(initialPayload) {
       const affectsLiveSlot = !SLOT_KEY_SET.has(key) || mode === getHostColorMode() || Boolean(state.config?.shareWallpaperAcrossModes);
       if (!affectsLiveSlot) return;
       const hostSlot = getHostSlot();
+      const syncWpTransformVar = (s, x, y) => {
+        setHtmlVar(
+          '--gwt-wp-transform',
+          s === 1 && x === 0 && y === 0 ? 'none' : 'translate3d(' + x + '%, ' + y + '%, 0) scale(' + s + ')'
+        );
+      };
       if (key === 'wallpaperOpacity') {
         setHtmlVar('--gwt-wp-opacity', String(val));
       } else if (key === 'wallpaperDim') {
@@ -2829,14 +2799,24 @@ export function buildInjectionExpression(initialPayload) {
         setHtmlVar('--gwt-wp-blur', px + 'px');
         setHtmlVar('--gwt-wp-filter', px > 0 ? 'blur(' + px + 'px)' : 'none');
         setHtmlVar('--gwt-wp-scale', String(effectiveScale));
+        syncWpTransformVar(effectiveScale, Number(hostSlot.wallpaperOffsetX || 0), Number(hostSlot.wallpaperOffsetY || 0));
       } else if (key === 'wallpaperScale') {
         const px = Number(hostSlot.wallpaperBlur || 0);
         const effectiveScale = Math.round(Number(val ?? 1) * (px > 0 ? 1.05 : 1) * 1000) / 1000;
         setHtmlVar('--gwt-wp-scale', String(effectiveScale));
+        syncWpTransformVar(effectiveScale, Number(hostSlot.wallpaperOffsetX || 0), Number(hostSlot.wallpaperOffsetY || 0));
       } else if (key === 'wallpaperOffsetX') {
-        setHtmlVar('--gwt-wp-tx', Number(val || 0) + '%');
+        const px = Number(hostSlot.wallpaperBlur || 0);
+        const effectiveScale = Math.round(Number(hostSlot.wallpaperScale ?? 1) * (px > 0 ? 1.05 : 1) * 1000) / 1000;
+        const ox = Number(val || 0);
+        setHtmlVar('--gwt-wp-tx', ox + '%');
+        syncWpTransformVar(effectiveScale, ox, Number(hostSlot.wallpaperOffsetY || 0));
       } else if (key === 'wallpaperOffsetY') {
-        setHtmlVar('--gwt-wp-ty', Number(val || 0) + '%');
+        const px = Number(hostSlot.wallpaperBlur || 0);
+        const effectiveScale = Math.round(Number(hostSlot.wallpaperScale ?? 1) * (px > 0 ? 1.05 : 1) * 1000) / 1000;
+        const oy = Number(val || 0);
+        setHtmlVar('--gwt-wp-ty', oy + '%');
+        syncWpTransformVar(effectiveScale, Number(hostSlot.wallpaperOffsetX || 0), oy);
       } else if (key === 'sidebarOpacity') {
         setHtmlVar('--gwt-sidebar-tint-pct', Math.round(val * 100) + '%');
       } else if (key === 'sidebarBlur') {
@@ -3881,6 +3861,55 @@ export function buildInjectionExpression(initialPayload) {
       }
     }
 
+    let bubbleViewportObserver = null;
+    let observedBubbles = typeof WeakSet === 'function' ? new WeakSet() : null;
+    let lastBubbleScanAt = 0;
+
+    function ensureBubbleViewportObserver() {
+      if (bubbleViewportObserver || typeof IntersectionObserver !== 'function') return bubbleViewportObserver;
+      bubbleViewportObserver = new IntersectionObserver(
+        (entries) => {
+          if (state.disposed) return;
+          for (const entry of entries) {
+            const el = entry.target;
+            if (!el || !el.isConnected) continue;
+            if (entry.isIntersecting) {
+              if (el.hasAttribute('data-gwt-offscreen')) {
+                el.removeAttribute('data-gwt-offscreen');
+              }
+            } else if (el.getAttribute('data-gwt-offscreen') !== '1') {
+              el.setAttribute('data-gwt-offscreen', '1');
+            }
+          }
+        },
+        { rootMargin: '360px 0px' }
+      );
+      return bubbleViewportObserver;
+    }
+
+    function observeConversationBubbles(force = false) {
+      if (state.disposed || !state.config?.enabled) return;
+      const now = Date.now();
+      if (!force && now - lastBubbleScanAt < 400) return;
+      lastBubbleScanAt = now;
+      const io = ensureBubbleViewportObserver();
+      if (!io || !observedBubbles) return;
+      const nodes = document.querySelectorAll('[data-main-content-body="true"] [data-testid="agent-response"], [data-main-content-body="true"] [data-testid="user-message-bubble"]');
+      for (const el of nodes) {
+        if (!observedBubbles.has(el)) {
+          observedBubbles.add(el);
+          io.observe(el);
+        }
+      }
+    }
+
+    function onViewportScrollCapture(ev) {
+      const t = ev.target;
+      if (t && t.nodeType === 1 && t.getAttribute && t.getAttribute('data-testid') === 'autoscroll-viewport') {
+        observeConversationBubbles(false);
+      }
+    }
+
     function syncAll() {
       if (state.disposed) return;
       ensureStyleTag();
@@ -3890,6 +3919,7 @@ export function buildInjectionExpression(initialPayload) {
       syncSidebarBackdropMetrics();
       syncBrowserHoleClip();
       ensureTriggerButton();
+      observeConversationBubbles(true);
     }
 
     function onRouteChange() {
@@ -3903,6 +3933,7 @@ export function buildInjectionExpression(initialPayload) {
           syncSidebarBackdropMetrics();
         }
         ensureTriggerButton();
+        observeConversationBubbles(true);
         if (getHostSlot().wallpaperMode === 'follow-native') {
           const liveNative = findNativeWallpaperSrc();
           if (liveNative && liveNative !== state.lastNativeSrc) {
@@ -4018,6 +4049,7 @@ export function buildInjectionExpression(initialPayload) {
         if (state.disposed || document.hidden) return;
         syncRouteState();
         syncSidebarBackdropMetrics();
+        observeConversationBubbles(false);
         const hostSlot = getHostSlot();
         const shell = document.querySelector('.agy-inset-shell');
         const root = document.getElementById(WP_ROOT_ID);
@@ -4274,6 +4306,7 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     document.addEventListener('click', onDocumentClick, true);
+    document.addEventListener('scroll', onViewportScrollCapture, { capture: true, passive: true });
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('resize', onWindowResize);
     installRouteHooks();
@@ -4405,6 +4438,12 @@ export function buildInjectionExpression(initialPayload) {
           try { sidebarResizeObserver.disconnect(); } catch {}
           sidebarResizeObserver = null;
         }
+        if (bubbleViewportObserver) {
+          try { bubbleViewportObserver.disconnect(); } catch {}
+          bubbleViewportObserver = null;
+        }
+        observedBubbles = typeof WeakSet === 'function' ? new WeakSet() : null;
+        document.querySelectorAll('[data-gwt-offscreen]').forEach((el) => el.removeAttribute('data-gwt-offscreen'));
         leftPaneEl = null;
         rightPaneEl = null;
         leftLayerEl = null;
@@ -4424,6 +4463,7 @@ export function buildInjectionExpression(initialPayload) {
         }
         if (resizeRaf) cancelAnimationFrame(resizeRaf);
         document.removeEventListener('click', onDocumentClick, true);
+        document.removeEventListener('scroll', onViewportScrollCapture, true);
         document.removeEventListener('visibilitychange', onVisibilityChange);
         window.removeEventListener('resize', onWindowResize);
         window.removeEventListener('popstate', onRouteChange);
@@ -4464,6 +4504,7 @@ export function buildInjectionExpression(initialPayload) {
           '--gwt-wp-scale',
           '--gwt-wp-tx',
           '--gwt-wp-ty',
+          '--gwt-wp-transform',
           '--gwt-wp-dim-pct',
           '--gwt-wp-fit',
           '--gwt-sidebar-tint-pct',

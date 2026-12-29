@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.2.7';
+export const BUNDLE_VERSION = '2.2.8';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -746,6 +746,11 @@ html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="l
 html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"] > [data-testid="turn-cards-container"]:empty {
   padding-top: 0 !important;
   padding-bottom: 0 !important;
+}
+
+/* 为回复气泡内的思考区与工具步骤折叠滚动容器预留右侧滚动条安全区，避免悬浮滚动条遮挡行尾文字 */
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"] .bleed-contain.overflow-y-auto {
+  padding-right: 16px !important;
 }
 
 html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"] .group\\/terminal-card.bg-background {

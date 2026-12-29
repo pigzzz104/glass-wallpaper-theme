@@ -2,6 +2,11 @@
 
 本文件记录 Glass Wallpaper Theme 的版本演进与关键变更。`v1.0.0` 至 `v2.0.12` 阶段为本地原地开发，在 `v2.0.12` 建立首个 Git 基线并按真实开发记录归档；自 `v2.1.0` 起按提交与标签完整追踪。
 
+## v2.2.8
+
+### 思考与折叠滚动区右侧安全边距
+- `page-bundle.mjs` 为 `[data-testid="agent-response"]` 内 `.bleed-contain.overflow-y-auto` 滚动容器补充 `16px` 右侧内边距，避让 Antigravity `12px` 悬浮滚动条轨道，消除思考过程与折叠工具列表滚动时滚动条遮挡行尾文字的问题。
+
 ## v2.2.7
 
 ### 长对话 GPU 合成层控制与全站边缘白边修复

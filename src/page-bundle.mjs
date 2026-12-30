@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.3.0';
+export const BUNDLE_VERSION = '2.3.1';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -959,6 +959,11 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sideb
 
 [data-agy-gwt-reveal-btn="1"] svg {
   pointer-events: none;
+}
+
+[data-agy-gwt-menu-item]:hover {
+  background-color: var(--secondary, rgba(148, 163, 184, 0.16));
+  color: var(--foreground, inherit);
 }
 
 #agy-gwt-file-toast {
@@ -3963,18 +3968,53 @@ export function buildInjectionExpression(initialPayload) {
     const IS_MAC_HOST = /mac/i.test(navigator.platform || navigator.userAgent || '');
     const IS_WIN_HOST = /win/i.test(navigator.platform || navigator.userAgent || '');
     const REVEAL_ACTION_LABEL = IS_MAC_HOST ? '在访达中打开' : IS_WIN_HOST ? '在资源管理器中打开' : '在文件管理器中打开';
+    const REVEAL_MENU_LABEL = IS_MAC_HOST ? '在“访达”中显示' : IS_WIN_HOST ? '在文件资源管理器中显示' : '在文件管理器中显示';
     const NATIVE_REVEAL_LABEL_RE = /访达|Finder|文件资源管理器|File Explorer|文件管理器|File Manager/i;
-    const FOLDER_REVEAL_ICON_SVG =
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.9a2 2 0 0 1 1.56.75l1.08 1.35a2 2 0 0 0 1.56.75H18.5A2.5 2.5 0 0 1 21 9.35V17.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5Z"/><path d="M12 11v5"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/></svg>';
+    const MENU_ITEM_ATTR = 'data-agy-gwt-menu-item';
+    let finderSvgSeq = 0;
+
+    function makeFinderIconSvg(size = 16) {
+      if (IS_MAC_HOST) {
+        const idA = 'agy-gwt-fa-' + (++finderSvgSeq);
+        const idB = 'agy-gwt-fb-' + finderSvgSeq;
+        return (
+          '<svg xmlns="http://www.w3.org/2000/svg" width="' +
+          size +
+          '" height="' +
+          size +
+          '" viewBox="0 0 512 512" aria-hidden="true" class="shrink-0">' +
+          '<defs>' +
+          '<linearGradient id="' + idA + '" x2="0" y1="100%"><stop offset="0" stop-color="#1e73f2"/><stop offset="1" stop-color="#19d3fd"/></linearGradient>' +
+          '<linearGradient id="' + idB + '" x2="0" y1="100%"><stop offset="0" stop-color="#dbe9f4"/><stop offset="1" stop-color="#f7f6f6"/></linearGradient>' +
+          '</defs>' +
+          '<rect width="512" height="512" rx="15%" fill="url(#' + idA + ')"/>' +
+          '<path fill="url(#' + idB + ')" d="M435.2 0H274.4c-21.2 49.2-59.2 129.6-60.8 283.4a9.9 9.9 0 0010 10.1h58.7a9.9 9.9 0 019.9 10.2A933.3 933.3 0 00311.3 512h123.9a76.8 76.8 0 0076.8-76.8V76.8A76.8 76.8 0 00435.2 0z"/>' +
+          '<path fill="none" stroke="#000000" stroke-linecap="round" stroke-width="20" d="M371 149v34m-229-34v34m263.4 147.2a215.2 215.2 0 01-298.8 0"/>' +
+          '</svg>'
+        );
+      }
+      return (
+        '<svg width="' +
+        size +
+        '" height="' +
+        size +
+        '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0">' +
+        '<path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.9a2 2 0 0 1 1.56.75l1.08 1.35a2 2 0 0 0 1.56.75H18.5A2.5 2.5 0 0 1 21 9.35V17.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5Z"/>' +
+        '</svg>'
+      );
+    }
+
     const OPEN_DEFAULT_ICON_SVG =
-      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>';
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0"><path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>';
     const COPY_PATH_ICON_SVG =
-      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 
     let fileToastTimer = null;
     let sidePanelObserver = null;
     let observedSidePanelEl = null;
     let sidebarRevealRaf = 0;
+    let bodyMenuObserver = null;
+    let overflowMenuRaf = 0;
 
     function isFileQuickActionsEnabled() {
       return state.config?.fileQuickActions !== false;
@@ -4166,7 +4206,7 @@ export function buildInjectionExpression(initialPayload) {
       addItem('默认打开', OPEN_DEFAULT_ICON_SVG, () => {
         void triggerFileAction('open', filePath);
       });
-      addItem(REVEAL_ACTION_LABEL, FOLDER_REVEAL_ICON_SVG, () => {
+      addItem(REVEAL_ACTION_LABEL, makeFinderIconSvg(15), () => {
         void triggerFileAction('reveal', filePath);
       });
 
@@ -4305,6 +4345,109 @@ export function buildInjectionExpression(initialPayload) {
 
     function removeAllSidebarRevealButtons() {
       document.querySelectorAll('[' + REVEAL_BTN_ATTR + '="1"]').forEach((el) => el.remove());
+      document.querySelectorAll('[' + MENU_ITEM_ATTR + ']').forEach((el) => el.remove());
+    }
+
+    function resolveOverflowMenuTrigger(menuEl) {
+      let cur = getReactFiber(menuEl);
+      for (let depth = 0; depth < 24 && cur; depth++, cur = cur.return) {
+        const mp = cur.memoizedProps;
+        if (mp && mp.overflowTriggerRef && mp.overflowTriggerRef.current instanceof Element) {
+          return mp.overflowTriggerRef.current;
+        }
+      }
+      return null;
+    }
+
+    function closeNativeOverflowMenu(menuEl, triggerBtn) {
+      try {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      } catch {}
+      setTimeout(() => {
+        if (menuEl && menuEl.isConnected && triggerBtn && triggerBtn.isConnected) {
+          try { triggerBtn.click(); } catch {}
+        }
+      }, 24);
+    }
+
+    function syncOverflowMenus() {
+      if (state.disposed) return;
+      if (!isFileQuickActionsEnabled()) {
+        document.querySelectorAll('[' + MENU_ITEM_ATTR + ']').forEach((el) => el.remove());
+        return;
+      }
+      const menus = document.querySelectorAll('[role="menu"]');
+      for (let i = 0; i < menus.length; i++) {
+        const menu = menus[i];
+        if (!menu || menu.id === FILE_CTX_MENU_ID) continue;
+        const triggerBtn = resolveOverflowMenuTrigger(menu);
+        if (!triggerBtn) continue;
+        const headerEl =
+          triggerBtn.closest('.group\\\\/file-row') ||
+          (triggerBtn.parentElement && triggerBtn.parentElement.parentElement);
+        if (!headerEl || !headerEl.closest('[data-side-panel-body="true"]')) continue;
+
+        const info = inspectSidebarHeader(headerEl);
+        if (!info || !info.filePath) continue;
+
+        const nativeItems = Array.from(menu.querySelectorAll('[role="menuitem"]:not([' + MENU_ITEM_ATTR + '])'));
+        const hasDomReveal = nativeItems.some((item) => NATIVE_REVEAL_LABEL_RE.test(String(item.textContent || '')));
+        if (info.hasNativeReveal || hasDomReveal) {
+          menu.querySelectorAll('[' + MENU_ITEM_ATTR + ']').forEach((el) => el.remove());
+          continue;
+        }
+
+        if (menu.querySelector('[' + MENU_ITEM_ATTR + '="reveal"]')) {
+          continue;
+        }
+
+        const sampleItem = nativeItems[nativeItems.length - 1] || null;
+        const itemClass =
+          (sampleItem && sampleItem.className) ||
+          'agy-overlay-item group w-full pr-2 pl-1.5 text-left text-compact cursor-pointer outline-none no-focus-ring transition-colors select-none flex items-center rounded-md py-1 gap-1.5 text-secondary-foreground';
+
+        const appendNativeStyledItem = (kind, label, iconSvg, action) => {
+          const item = document.createElement('div');
+          item.setAttribute('role', 'menuitem');
+          item.setAttribute('tabindex', '-1');
+          item.setAttribute(MENU_ITEM_ATTR, kind);
+          item.className = itemClass;
+          item.innerHTML =
+            '<span data-icon="" class="flex shrink-0 items-center justify-center">' +
+            iconSvg +
+            '</span><span class="truncate">' +
+            escapeHtml(label) +
+            '</span>';
+          item.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            closeNativeOverflowMenu(menu, triggerBtn);
+            void triggerFileAction(action, info.filePath);
+          });
+          menu.appendChild(item);
+        };
+
+        appendNativeStyledItem('open', '默认打开', OPEN_DEFAULT_ICON_SVG, 'open');
+        appendNativeStyledItem('reveal', REVEAL_MENU_LABEL, makeFinderIconSvg(16), 'reveal');
+      }
+    }
+
+    function scheduleOverflowMenuSync() {
+      if (state.disposed || overflowMenuRaf) return;
+      overflowMenuRaf = requestAnimationFrame(() => {
+        overflowMenuRaf = 0;
+        syncOverflowMenus();
+      });
+    }
+
+    function ensureBodyMenuObserver() {
+      if (state.disposed || bodyMenuObserver || !document.body || typeof MutationObserver !== 'function') return;
+      bodyMenuObserver = new MutationObserver(() => {
+        if (!state.disposed && isFileQuickActionsEnabled()) {
+          scheduleOverflowMenuSync();
+        }
+      });
+      bodyMenuObserver.observe(document.body, { childList: true });
     }
 
     function syncSidebarRevealButtons() {
@@ -4340,7 +4483,7 @@ export function buildInjectionExpression(initialPayload) {
           btn.setAttribute(REVEAL_BTN_ATTR, '1');
           btn.title = REVEAL_ACTION_LABEL;
           btn.setAttribute('aria-label', REVEAL_ACTION_LABEL);
-          btn.innerHTML = FOLDER_REVEAL_ICON_SVG;
+          btn.innerHTML = makeFinderIconSvg(16);
           btn.addEventListener('click', (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
@@ -4396,6 +4539,13 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     function onDocumentClick(ev) {
+      const target = ev.target;
+      if (target && target.closest && target.closest('[data-testid="more-actions-overflow"]')) {
+        if (isFileQuickActionsEnabled()) {
+          scheduleOverflowMenuSync();
+          setTimeout(syncOverflowMenus, 60);
+        }
+      }
       const ctxMenu = document.getElementById(FILE_CTX_MENU_ID);
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
       if (ctxMenu && !path.includes(ctxMenu)) {
@@ -4482,7 +4632,9 @@ export function buildInjectionExpression(initialPayload) {
       syncBrowserHoleClip();
       ensureTriggerButton();
       ensureSidePanelObserver();
+      ensureBodyMenuObserver();
       syncSidebarRevealButtons();
+      syncOverflowMenus();
       observeConversationBubbles(true);
     }
 
@@ -5022,6 +5174,14 @@ export function buildInjectionExpression(initialPayload) {
           sidePanelObserver = null;
         }
         observedSidePanelEl = null;
+        if (bodyMenuObserver) {
+          try { bodyMenuObserver.disconnect(); } catch {}
+          bodyMenuObserver = null;
+        }
+        if (overflowMenuRaf) {
+          cancelAnimationFrame(overflowMenuRaf);
+          overflowMenuRaf = 0;
+        }
         if (sidebarRevealRaf) {
           cancelAnimationFrame(sidebarRevealRaf);
           sidebarRevealRaf = 0;

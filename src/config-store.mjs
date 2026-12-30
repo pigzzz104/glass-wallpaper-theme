@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
-import { atomicWriteFileSync } from './platform-helpers.mjs';
+import { atomicWriteFileSync, isWinRetryableFsError, sleepSyncMs } from './platform-helpers.mjs';
 import {
   BUILTIN_WALLPAPERS_DIR,
   CONFIG_FILE,
@@ -208,7 +208,8 @@ export function resolveOpenAppForPath(filePath, config) {
   const cfg = config && typeof config === 'object' ? config : {};
   if (cfg.fileOpenMode !== 'custom') return '';
   const rules = normalizeFileOpenRules(cfg.fileOpenRules);
-  const cleanPath = String(filePath || '').trim().split(/[?#]/)[0];
+  const raw = String(filePath || '').trim();
+  const cleanPath = /^file:\/\//i.test(raw) ? raw.split(/[?#]/)[0] : raw;
   const ext = extname(cleanPath).toLowerCase();
   if (ext && rules[ext]) return rules[ext];
   if (rules['*']) return rules['*'];
@@ -399,33 +400,39 @@ export function normalizeConfig(raw) {
 
 let lastLoadedConfig = null;
 
-export function loadConfig() {
-  for (let attempt = 0; attempt < 3; attempt++) {
+function readConfigFileWithRetry({ strict = false } = {}) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      if (existsSync(CONFIG_FILE)) {
-        const parsed = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'));
-        const normalized = normalizeConfig(parsed);
-        lastLoadedConfig = normalized;
-        return normalized;
-      }
-      return normalizeConfig(DEFAULT_CONFIG);
+      const parsed = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'));
+      const normalized = normalizeConfig(parsed);
+      lastLoadedConfig = normalized;
+      return normalized;
     } catch (err) {
-      if (
-        process.platform === 'win32' &&
-        (err?.code === 'EPERM' || err?.code === 'EBUSY' || err?.code === 'EACCES') &&
-        attempt < 2
-      ) {
+      lastErr = err;
+      if (err?.code === 'ENOENT') {
+        return normalizeConfig(DEFAULT_CONFIG);
+      }
+      if (isWinRetryableFsError(err) && attempt < 4) {
+        sleepSyncMs(25 * (attempt + 1));
         continue;
       }
-      if (lastLoadedConfig) return lastLoadedConfig;
-      return normalizeConfig(DEFAULT_CONFIG);
+      break;
     }
   }
-  return lastLoadedConfig || normalizeConfig(DEFAULT_CONFIG);
+  if (strict) {
+    throw new Error(`读取配置文件失败，已中止写入以防覆盖原配置：${lastErr?.message || 'unknown error'}`);
+  }
+  if (lastLoadedConfig) return lastLoadedConfig;
+  return normalizeConfig(DEFAULT_CONFIG);
+}
+
+export function loadConfig() {
+  return readConfigFileWithRetry({ strict: false });
 }
 
 export function saveConfig(partial, { replace = false, preserveUpdatedAt = false, targetMode = '' } = {}) {
-  const base = replace ? normalizeConfig(DEFAULT_CONFIG) : loadConfig();
+  const base = replace ? normalizeConfig(DEFAULT_CONFIG) : readConfigFileWithRetry({ strict: true });
   const input = partial && typeof partial === 'object' ? { ...partial } : {};
   const explicitTarget =
     targetMode === 'light' || targetMode === 'dark'

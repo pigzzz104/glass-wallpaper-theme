@@ -7,7 +7,7 @@ import { expandUserPath } from './paths.mjs';
 
 const WIN_RETRYABLE_FS_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
-function sleepSyncMs(ms) {
+export function sleepSyncMs(ms) {
   const delay = Math.max(1, Number(ms) || 10);
   try {
     const sab = new SharedArrayBuffer(4);
@@ -19,6 +19,52 @@ function sleepSyncMs(ms) {
       // 同步短暂退避兜底
     }
   }
+}
+
+export function isWinRetryableFsError(err) {
+  return process.platform === 'win32' && WIN_RETRYABLE_FS_CODES.has(err?.code);
+}
+
+export function spawnDetachedChecked(cmd, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let child;
+    try {
+      child = spawn(cmd, args, {
+        detached: true,
+        stdio: 'ignore',
+        ...options,
+      });
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    const onError = (err) => {
+      if (settled) return;
+      settled = true;
+      child.removeListener('spawn', onSpawn);
+      reject(err);
+    };
+    const onSpawn = () => {
+      if (settled) return;
+      settled = true;
+      child.removeListener('error', onError);
+      child.on('error', () => {
+        // 已启动后的异步错误仅兜底吸收，避免终止宿主进程
+      });
+      child.unref();
+      resolve(child);
+    };
+    child.once('error', onError);
+    child.once('spawn', onSpawn);
+  });
+}
+
+export function quoteWin32Arg(arg) {
+  const s = String(arg ?? '');
+  if (!s) return '""';
+  if (!/[\s"&|<>^()]/.test(s)) return s;
+  return `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
 }
 
 export function resolveWindowsPowerShell(env = process.env) {
@@ -71,7 +117,7 @@ export function runWindowsPowerShell(
   });
 }
 
-export function spawnDetachedPowerShell(script, { env = process.env } = {}) {
+export async function spawnDetachedPowerShell(script, { env = process.env } = {}) {
   const exe = resolveWindowsPowerShell(env);
   const args = [
     '-NoProfile',
@@ -81,17 +127,13 @@ export function spawnDetachedPowerShell(script, { env = process.env } = {}) {
     '-EncodedCommand',
     encodePowerShellCommand(script),
   ];
-  const child = spawn(exe, args, {
-    detached: true,
-    stdio: 'ignore',
+  return spawnDetachedChecked(exe, args, {
     windowsHide: true,
     env,
   });
-  child.unref();
-  return child;
 }
 
-export function renameFileWithRetrySync(srcPath, destPath, { retries = 5, baseDelayMs = 20 } = {}) {
+export function renameFileWithRetrySync(srcPath, destPath, { retries = 7, baseDelayMs = 25 } = {}) {
   let lastErr = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -99,7 +141,7 @@ export function renameFileWithRetrySync(srcPath, destPath, { retries = 5, baseDe
       return;
     } catch (err) {
       lastErr = err;
-      if (process.platform !== 'win32' || !WIN_RETRYABLE_FS_CODES.has(err?.code) || attempt === retries) {
+      if (!isWinRetryableFsError(err) || attempt === retries) {
         throw err;
       }
       sleepSyncMs(baseDelayMs * (attempt + 1));
@@ -108,7 +150,7 @@ export function renameFileWithRetrySync(srcPath, destPath, { retries = 5, baseDe
   throw lastErr;
 }
 
-export async function renameFileWithRetryAsync(srcPath, destPath, { retries = 6, baseDelayMs = 35 } = {}) {
+export async function renameFileWithRetryAsync(srcPath, destPath, { retries = 7, baseDelayMs = 35 } = {}) {
   let lastErr = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -116,7 +158,7 @@ export async function renameFileWithRetryAsync(srcPath, destPath, { retries = 6,
       return;
     } catch (err) {
       lastErr = err;
-      if (process.platform !== 'win32' || !WIN_RETRYABLE_FS_CODES.has(err?.code) || attempt === retries) {
+      if (!isWinRetryableFsError(err) || attempt === retries) {
         throw err;
       }
       await new Promise((r) => setTimeout(r, baseDelayMs * (attempt + 1)));
@@ -127,18 +169,14 @@ export async function renameFileWithRetryAsync(srcPath, destPath, { retries = 6,
 
 export function atomicWriteFileSync(filePath, content, encoding = 'utf8') {
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
-  writeFileSync(tmpPath, content, encoding);
   try {
+    writeFileSync(tmpPath, content, encoding);
     renameFileWithRetrySync(tmpPath, filePath);
   } catch (err) {
     try {
       if (existsSync(tmpPath)) unlinkSync(tmpPath);
     } catch {
       // 忽略临时文件清理失败
-    }
-    if (process.platform === 'win32' && WIN_RETRYABLE_FS_CODES.has(err?.code)) {
-      writeFileSync(filePath, content, encoding);
-      return;
     }
     throw err;
   }
@@ -251,15 +289,13 @@ export async function runSystemFileAction(action, targetPath, { openApp = '' } =
     if (isReveal) {
       if (!winTarget.includes(',')) {
         const safeArg = `/select,"${winTarget.replace(/"/g, '')}"`;
-        const child = spawn('explorer.exe', [safeArg], {
+        await spawnDetachedChecked('explorer.exe', [safeArg], {
           windowsVerbatimArguments: true,
-          detached: true,
-          stdio: 'ignore',
         });
-        child.unref();
         return;
       }
       const revealPs = `
+$ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -270,16 +306,19 @@ public static class AgyShellReveal {
   public static extern int SHOpenFolderAndSelectItems(IntPtr pidlFolder, uint cidl, IntPtr[] apidl, uint dwFlags);
   [DllImport("ole32.dll")]
   public static extern void CoTaskMemFree(IntPtr pv);
-  public static bool Reveal(string path) {
+  public static int Reveal(string path) {
     IntPtr pidl; uint attrs;
     int hr = SHParseDisplayName(path, IntPtr.Zero, out pidl, 0, out attrs);
-    if (hr != 0 || pidl == IntPtr.Zero) return false;
-    try { return SHOpenFolderAndSelectItems(pidl, 0, null, 0) == 0; }
+    if (hr != 0 || pidl == IntPtr.Zero) return hr != 0 ? hr : unchecked((int)0x80004005);
+    try { return SHOpenFolderAndSelectItems(pidl, 0, null, 0); }
     finally { CoTaskMemFree(pidl); }
   }
 }
 "@
-[void][AgyShellReveal]::Reveal($env:GWT_TARGET)
+$hr = [AgyShellReveal]::Reveal($env:GWT_TARGET)
+if ($hr -ne 0) {
+  throw ('SHOpenFolderAndSelectItems failed: 0x' + ($hr -band 0xFFFFFFFFL).ToString('X8'))
+}
 `;
       const res = await runWindowsPowerShell(revealPs, {
         env: { ...process.env, GWT_TARGET: winTarget },
@@ -291,16 +330,33 @@ public static class AgyShellReveal {
     }
 
     if (customApp) {
-      const ps = 'Start-Process -FilePath $env:GWT_APP -ArgumentList @($env:GWT_TARGET)';
+      if (/\.(?:cmd|bat)$/i.test(customApp) && winTarget.includes('%')) {
+        throw new Error('批处理程序无法安全传递包含 % 的路径，请直接选择 .exe 程序');
+      }
+      if (/\.exe$/i.test(customApp) && existsSync(customApp)) {
+        await spawnDetachedChecked(customApp, [winTarget], { windowsHide: false });
+        return;
+      }
+      const ps = `
+$ErrorActionPreference = 'Stop'
+Start-Process -FilePath $env:GWT_APP -ArgumentList $env:GWT_TARGET_ARG
+`;
       const res = await runWindowsPowerShell(ps, {
-        env: { ...process.env, GWT_APP: customApp, GWT_TARGET: winTarget },
+        env: {
+          ...process.env,
+          GWT_APP: customApp,
+          GWT_TARGET_ARG: quoteWin32Arg(winTarget),
+        },
         timeout: 15000,
       });
       if (!res.ok) throw new Error(res.stderr || res.error || '使用指定程序打开失败');
       return;
     }
 
-    const ps = 'Start-Process -FilePath $env:GWT_TARGET';
+    const ps = `
+$ErrorActionPreference = 'Stop'
+Start-Process -FilePath $env:GWT_TARGET
+`;
     const res = await runWindowsPowerShell(ps, {
       env: { ...process.env, GWT_TARGET: winTarget },
       timeout: 15000,
@@ -310,11 +366,7 @@ public static class AgyShellReveal {
   }
 
   if (customApp) {
-    const child = spawn(customApp, [targetPath], {
-      detached: true,
-      stdio: 'ignore',
-    });
-    child.unref();
+    await spawnDetachedChecked(customApp, [targetPath]);
     return;
   }
 
@@ -339,6 +391,7 @@ function buildWinFormsOpenFileScript({ title, filter, initialDir = '', dereferen
   const escapedFilter = String(filter || 'All Files|*.*').replace(/'/g, "''");
   const escapedDir = String(initialDir || '').replace(/'/g, "''");
   return `
+$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $owner = New-Object System.Windows.Forms.Form
@@ -357,8 +410,11 @@ ${escapedDir ? `if (Test-Path '${escapedDir}') { $d.InitialDirectory = '${escape
 try {
   $owner.Show()
   $owner.Activate()
-  if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {
-    Write-Output $d.FileName
+  $result = $d.ShowDialog($owner)
+  if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
+    Write-Output ('OK:' + $d.FileName)
+  } else {
+    Write-Output 'CANCELLED'
   }
 } finally {
   $d.Dispose()
@@ -368,19 +424,34 @@ try {
 `;
 }
 
+function parseWinFormsPickerOutput(res, fallbackErr) {
+  if (!res.ok) {
+    throw new Error(res.stderr || res.error || fallbackErr);
+  }
+  const line = String(res.stdout || '').trim();
+  if (line === 'CANCELLED') return '';
+  if (line.startsWith('OK:')) return line.slice(3).trim();
+  throw new Error(res.stderr || fallbackErr);
+}
+
 export async function pickLocalWallpaperFile() {
   if (process.platform === 'darwin') {
     const script = [
       'try',
       'set f to choose file with prompt "选择壁纸文件" of type {"public.image", "public.movie", "public.svg-image", "com.compuserve.gif", "org.webmproject.webp", "org.webmproject.webm", "public.avif"}',
       'POSIX path of f',
-      'on error',
-      '""',
+      'on error number -128',
+      '"__CANCELLED__"',
       'end try',
     ].join('\n');
-    return new Promise((resolve) => {
-      execFile('osascript', ['-e', script], { timeout: 60000 }, (err, stdout) => {
-        resolve(err ? '' : String(stdout || '').trim());
+    return new Promise((resolve, reject) => {
+      execFile('osascript', ['-e', script], { timeout: 120000 }, (err, stdout, stderr) => {
+        if (err) {
+          reject(new Error(String(stderr || err.message || '打开文件选择器失败').trim()));
+          return;
+        }
+        const out = String(stdout || '').trim();
+        resolve(out === '__CANCELLED__' ? '' : out);
       });
     });
   }
@@ -390,9 +461,10 @@ export async function pickLocalWallpaperFile() {
       title: '选择壁纸文件',
       filter:
         'Wallpaper Files|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.apng;*.avif;*.svg;*.bmp;*.mp4;*.webm;*.mov;*.m4v;*.ogv;*.mkv|All Files|*.*',
+      dereferenceLinks: true,
     });
     const res = await runWindowsPowerShell(ps, { timeout: 120000, sta: true });
-    return res.ok ? res.stdout : '';
+    return parseWinFormsPickerOutput(res, '打开 Windows 文件选择器失败');
   }
 
   return '';
@@ -404,13 +476,18 @@ export async function pickLocalAppFile() {
       'try',
       'set f to choose file with prompt "选择打开程序" of type {"com.apple.application-bundle"} default location (POSIX file "/Applications")',
       'POSIX path of f',
-      'on error',
-      '""',
+      'on error number -128',
+      '"__CANCELLED__"',
       'end try',
     ].join('\n');
-    return new Promise((resolve) => {
-      execFile('osascript', ['-e', script], { timeout: 60000 }, (err, stdout) => {
-        resolve(err ? '' : stripTrailingPathSeps(stdout, 'darwin'));
+    return new Promise((resolve, reject) => {
+      execFile('osascript', ['-e', script], { timeout: 120000 }, (err, stdout, stderr) => {
+        if (err) {
+          reject(new Error(String(stderr || err.message || '打开程序选择器失败').trim()));
+          return;
+        }
+        const out = String(stdout || '').trim();
+        resolve(out === '__CANCELLED__' ? '' : stripTrailingPathSeps(out, 'darwin'));
       });
     });
   }
@@ -421,10 +498,11 @@ export async function pickLocalAppFile() {
       title: '选择打开程序',
       filter: 'Applications|*.exe;*.lnk;*.cmd;*.bat|All Files|*.*',
       initialDir: defaultDir,
-      dereferenceLinks: true,
+      dereferenceLinks: false,
     });
     const res = await runWindowsPowerShell(ps, { timeout: 120000, sta: true });
-    return res.ok ? stripTrailingPathSeps(res.stdout, 'win32') : '';
+    const picked = parseWinFormsPickerOutput(res, '打开 Windows 程序选择器失败');
+    return picked ? stripTrailingPathSeps(picked, 'win32') : '';
   }
 
   return '';

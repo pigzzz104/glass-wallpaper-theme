@@ -4320,7 +4320,7 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     function extractLowerExt(rawPath) {
-      const plain = uriToDisplayPath(rawPath).split(/[?#]/)[0].replace(/(?::\\d+){1,2}$/, '');
+      const plain = uriToDisplayPath(rawPath).replace(/(?::\\d+){1,2}$/, '');
       const segs = plain.split(/[\\\\/]/);
       const base = segs[segs.length - 1] || '';
       const dotIdx = base.lastIndexOf('.');

@@ -184,7 +184,9 @@ async function main() {
   }
 
   if (cmd === 'stop') {
+    const forceKill = argv.includes('--force');
     const lease = readLease();
+    let stopped = true;
     if (lease && isPidAlive(lease.pid)) {
       let yielded = false;
       if (lease.bridgePort && lease.bridgeToken) {
@@ -215,7 +217,7 @@ async function main() {
               finish(res.statusCode >= 200 && res.statusCode < 300);
             }
           );
-          req.setTimeout(1200, () => {
+          req.setTimeout(1500, () => {
             req.destroy();
             finish(false);
           });
@@ -225,7 +227,7 @@ async function main() {
       }
       let exited = false;
       if (yielded) {
-        for (let i = 0; i < 15; i++) {
+        for (let i = 0; i < 35; i++) {
           if (!isPidAlive(lease.pid)) {
             exited = true;
             break;
@@ -234,17 +236,45 @@ async function main() {
         }
       }
       if (!exited) {
-        try {
-          process.kill(lease.pid, 'SIGTERM');
-        } catch {
-          // 忽略信号异常
+        const latestLease = readLease();
+        const sameOwner = Boolean(
+          latestLease &&
+            Number(latestLease.pid) === Number(lease.pid) &&
+            Number(latestLease.bridgePort || 0) === Number(lease.bridgePort || 0) &&
+            String(latestLease.bridgeToken || '') === String(lease.bridgeToken || '')
+        );
+        if (sameOwner && (process.platform !== 'win32' || forceKill)) {
+          try {
+            process.kill(lease.pid, 'SIGTERM');
+          } catch {
+            // 忽略信号异常
+          }
+          for (let i = 0; i < 10; i++) {
+            if (!isPidAlive(lease.pid)) {
+              exited = true;
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 100));
+          }
         }
+        stopped = exited;
       }
     }
     const { targets } = await discoverAntigravityTargets();
     const disposeExpr = buildDisposeExpression();
     await Promise.all(targets.map((t) => evaluateOnTarget(t.wsUrl, disposeExpr, 2000).catch(() => null)));
-    console.log(JSON.stringify({ ok: true, disposedTargets: targets.length }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          ok: stopped,
+          ...(stopped ? {} : { error: '守护进程未在超时内优雅退出，Windows 上可传 --force 强制终止' }),
+          disposedTargets: targets.length,
+        },
+        null,
+        2
+      )
+    );
+    if (!stopped) process.exitCode = 1;
     return;
   }
 

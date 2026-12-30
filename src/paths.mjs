@@ -21,9 +21,25 @@ export function resolveGeminiBaseDir(env = process.env, homeDir = homedir()) {
 
 export function resolveLeaseFilePath(env = process.env, homeDir = homedir(), platform = process.platform) {
   const base = resolveGeminiBaseDir(env, homeDir);
-  const key = platform === 'win32' ? base.replace(/\//g, '\\').toLowerCase() : base.replace(/\/+$/, '');
+  const key =
+    platform === 'win32'
+      ? base.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+      : base.replace(/\/+$/, '');
   const hash = createHash('sha256').update(key || 'default').digest('hex').slice(0, 12);
   return join(tmpdir(), `antigravity-glass-wallpaper-theme-lease-${hash}.json`);
+}
+
+export function isSameFilePath(a, b, platform = process.platform) {
+  const sa = String(a || '').trim();
+  const sb = String(b || '').trim();
+  if (!sa || !sb) return sa === sb;
+  if (platform === 'win32') {
+    return (
+      sa.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase() ===
+      sb.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+    );
+  }
+  return sa.replace(/\/+$/, '') === sb.replace(/\/+$/, '');
 }
 
 export function expandUserPath(rawPath, homeDir = homedir()) {
@@ -70,6 +86,8 @@ export function resolveDevToolsPortCandidates(env = process.env, platform = proc
     const localAppData = String(env?.LOCALAPPDATA || '').trim() || join(homeDir, 'AppData', 'Local');
     push(join(appData, 'Antigravity', 'DevToolsActivePort'));
     push(join(localAppData, 'Antigravity', 'DevToolsActivePort'));
+    push(join(appData, 'Antigravity Desktop', 'DevToolsActivePort'));
+    push(join(localAppData, 'Antigravity Desktop', 'DevToolsActivePort'));
     push(join(appData, 'Antigravity IDE', 'DevToolsActivePort'));
     push(join(localAppData, 'Antigravity IDE', 'DevToolsActivePort'));
     if (portableRoot) push(join(portableRoot, 'user-data', 'DevToolsActivePort'));

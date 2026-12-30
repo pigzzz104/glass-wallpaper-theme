@@ -171,6 +171,8 @@ function startSupervisor() {
   });
   process.stdin.on('end', shutdown);
   process.stdin.on('close', shutdown);
+  process.stdin.on('error', shutdown);
+  process.stdout.on('error', shutdown);
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
   process.stdin.resume();

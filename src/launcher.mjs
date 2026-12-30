@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
@@ -7,19 +7,21 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { discoverAntigravityTargets } from './cdp-targets.mjs';
+import { atomicWriteFileSync, runWindowsPowerShell, spawnDetachedPowerShell } from './platform-helpers.mjs';
 
 export const REMOTE_DEBUG_FLAG = '--remote-debugging-port=0';
 export const REMOTE_DEBUG_RE = /(?:^|\s)--remote-debugging-port(?:=|\s|$)/i;
 export const OWN_MAC_WRAPPER_NAME = 'Antigravity (Glass Theme).app';
 export const OWN_MAC_BUNDLE_ID = 'com.antigravity.glass-wallpaper-theme.launcher';
 export const OWN_MAC_PLIST_MARKER = 'com.antigravity.glassWallpaperTheme.managedLauncher';
+export const OWN_WIN_SHORTCUT_NAME = 'Antigravity (Glass Theme).lnk';
+export const OWN_WIN_SHORTCUT_MARKER = 'Glass Wallpaper Theme Launcher';
 
 function shellQuote(raw) {
   return `'${String(raw ?? '').replace(/'/g, "'\\''")}'`;
@@ -32,23 +34,6 @@ function escapeXml(raw) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
-}
-
-function execFileAsync(file, args, options = {}) {
-  return new Promise((resolve) => {
-    try {
-      execFile(file, args, options, (err, stdout, stderr) => {
-        resolve({
-          ok: !err,
-          stdout: String(stdout || '').trim(),
-          stderr: String(stderr || '').trim(),
-          error: err ? err.message : '',
-        });
-      });
-    } catch (err) {
-      resolve({ ok: false, stdout: '', stderr: '', error: err?.message || 'exec failed' });
-    }
-  });
 }
 
 export function buildSanitizedRelaunchEnv(baseEnv = process.env) {
@@ -90,13 +75,23 @@ export function resolveHostApp({ platform = process.platform, homeDir = homedir(
   }
 
   if (platform === 'win32') {
+    const explicitExe = String(env?.ANTIGRAVITY_EXE || '').trim();
     const localAppData = String(env?.LOCALAPPDATA || '').trim() || join(homeDir, 'AppData', 'Local');
     const programFiles = String(env?.ProgramFiles || '').trim() || 'C:\\Program Files';
+    const programFilesX86 = String(env?.['ProgramFiles(x86)'] || '').trim() || 'C:\\Program Files (x86)';
     const candidates = [
+      explicitExe,
       join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
+      join(localAppData, 'Programs', 'Antigravity Desktop', 'Antigravity.exe'),
+      join(localAppData, 'Programs', 'Antigravity Desktop', 'Antigravity Desktop.exe'),
+      join(localAppData, 'Programs', 'Antigravity IDE', 'Antigravity.exe'),
+      join(localAppData, 'Programs', 'Antigravity IDE', 'Antigravity IDE.exe'),
       join(localAppData, 'Antigravity', 'Antigravity.exe'),
       join(programFiles, 'Antigravity', 'Antigravity.exe'),
-    ];
+      join(programFiles, 'Antigravity Desktop', 'Antigravity.exe'),
+      join(programFiles, 'Antigravity IDE', 'Antigravity.exe'),
+      join(programFilesX86, 'Antigravity', 'Antigravity.exe'),
+    ].filter(Boolean);
     for (const exe of candidates) {
       if (existsSync(exe)) {
         return { found: true, kind: 'desktop', appBundlePath: '', executablePath: exe };
@@ -285,39 +280,67 @@ async function detectWindowsShortcutLaunchers({ force = false } = {}) {
   }
   const ps = `
 $ws = New-Object -ComObject WScript.Shell
-$dirs = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))
+$taskbar = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'
+$dirs = @(
+  [Environment]::GetFolderPath('Desktop'),
+  [Environment]::GetFolderPath('Programs'),
+  [Environment]::GetFolderPath('CommonDesktopDirectory'),
+  [Environment]::GetFolderPath('CommonPrograms'),
+  $taskbar
+)
+$seen = @{}
 $out = @()
 foreach ($d in $dirs) {
   if (-not $d -or -not (Test-Path $d)) { continue }
   Get-ChildItem -Path $d -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+    $full = $_.FullName
+    if ($seen.ContainsKey($full)) { return }
+    $seen[$full] = $true
     try {
-      $sc = $ws.CreateShortcut($_.FullName)
-      if ($sc.TargetPath -match 'Antigravity\\.exe$' -and $sc.Arguments -match '--remote-debugging-port') {
-        $out += @{ name = $_.Name; path = $_.FullName; args = $sc.Arguments }
+      $sc = $ws.CreateShortcut($full)
+      if ($sc.TargetPath -match 'Antigravity(?: Desktop| IDE)?\\.exe$' -and $sc.Arguments -match '--remote-debugging-port') {
+        $out += @{
+          name = $_.Name
+          path = $full
+          targetPath = $sc.TargetPath
+          args = $sc.Arguments
+          description = $sc.Description
+        }
       }
     } catch {}
   }
 }
 $out | ConvertTo-Json -Compress
 `;
-  const res = await execFileAsync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', ps],
-    { timeout: 6000, windowsHide: true }
-  );
+  const res = await runWindowsPowerShell(ps, { timeout: 8000 });
   if (!res.ok || !res.stdout) return [];
   try {
     const parsed = JSON.parse(res.stdout);
     const arr = Array.isArray(parsed) ? parsed : [parsed];
     const items = arr
       .filter((item) => item && item.path)
-      .map((item) => ({
-        name: String(item.name || basename(item.path)),
-        path: String(item.path),
-        kind: 'external',
-        provider: 'windows-shortcut',
-        priority: 20,
-      }));
+      .map((item) => {
+        const name = String(item.name || basename(item.path));
+        const desc = String(item.description || '');
+        const isOwn = desc.includes(OWN_WIN_SHORTCUT_MARKER) || name.toLowerCase() === OWN_WIN_SHORTCUT_NAME.toLowerCase();
+        const isUsageMonitor = !isOwn && /usage-monitor|monitor/i.test(`${name} ${desc}`);
+        const isPet = !isOwn && /antigravity-pet|gemini-pet|\bpet\b/i.test(`${name} ${desc}`);
+        return {
+          name,
+          path: String(item.path),
+          targetPath: String(item.targetPath || ''),
+          kind: isOwn ? 'own' : 'external',
+          provider: isOwn
+            ? 'glass-wallpaper-theme'
+            : isUsageMonitor
+              ? 'usage-monitor'
+              : isPet
+                ? 'antigravity-pet'
+                : 'windows-shortcut',
+          priority: isUsageMonitor ? 10 : isOwn ? 15 : isPet ? 30 : 20,
+        };
+      })
+      .sort((a, b) => a.priority - b.priority);
     winShortcutCache = { ts: Date.now(), items };
     return items;
   } catch {
@@ -330,13 +353,21 @@ export async function inspectLauncherStatus(options = {}) {
   const homeDir = options.homeDir || homedir();
   const env = options.env || process.env;
 
-  const [cdp, hostApp, winLaunchers] = await Promise.all([
+  const [cdp, resolvedHostApp, winLaunchers] = await Promise.all([
     discoverAntigravityTargets(env),
     Promise.resolve(resolveHostApp({ platform, homeDir, env })),
     platform === 'win32'
       ? detectWindowsShortcutLaunchers({ force: Boolean(options.forceRefresh) })
       : Promise.resolve([]),
   ]);
+
+  let hostApp = resolvedHostApp;
+  if (platform === 'win32' && !hostApp.found) {
+    const inferredExe = winLaunchers.find((l) => l.targetPath && existsSync(l.targetPath))?.targetPath || '';
+    if (inferredExe) {
+      hostApp = { found: true, kind: 'desktop', appBundlePath: '', executablePath: inferredExe };
+    }
+  }
 
   let detectedLaunchers = [];
   if (platform === 'darwin') {
@@ -482,14 +513,17 @@ function installLinuxDesktopEntry(hostApp, homeDir = homedir(), env = process.en
 async function patchWindowsShortcuts() {
   const ps = `
 $ws = New-Object -ComObject WScript.Shell
-$dirs = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))
+$dirs = @(
+  [Environment]::GetFolderPath('Desktop'),
+  [Environment]::GetFolderPath('Programs')
+)
 $updated = @()
 foreach ($d in $dirs) {
   if (-not $d -or -not (Test-Path $d)) { continue }
   Get-ChildItem -Path $d -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
     try {
       $sc = $ws.CreateShortcut($_.FullName)
-      if ($sc.TargetPath -match 'Antigravity\\.exe$' -and -not ($sc.Arguments -match '--remote-debugging-port')) {
+      if ($sc.TargetPath -match 'Antigravity(?: Desktop| IDE)?\\.exe$' -and -not ($sc.Arguments -match '--remote-debugging-port')) {
         $sc.Arguments = (($sc.Arguments + ' --remote-debugging-port=0').Trim())
         $sc.Save()
         $updated += $_.FullName
@@ -499,11 +533,7 @@ foreach ($d in $dirs) {
 }
 $updated | ConvertTo-Json -Compress
 `;
-  const res = await execFileAsync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', ps],
-    { timeout: 10000, windowsHide: true }
-  );
+  const res = await runWindowsPowerShell(ps, { timeout: 10000 });
   if (!res.ok) throw new Error(res.stderr || res.error || '更新快捷方式失败');
   let paths = [];
   try {
@@ -513,6 +543,83 @@ $updated | ConvertTo-Json -Compress
     paths = [];
   }
   return paths.filter(Boolean);
+}
+
+async function createWindowsOwnShortcut(hostApp) {
+  const exe = String(hostApp?.executablePath || '').trim();
+  if (!exe) throw new Error('未找到 Antigravity 可执行文件');
+  const ps = `
+$ws = New-Object -ComObject WScript.Shell
+$dir = [Environment]::GetFolderPath('Desktop')
+if (-not $dir -or -not (Test-Path $dir)) {
+  $dir = [Environment]::GetFolderPath('Programs')
+}
+if (-not $dir) { throw 'Cannot resolve shortcut directory' }
+$lnkPath = Join-Path $dir $env:GWT_LNK_NAME
+$sc = $ws.CreateShortcut($lnkPath)
+$sc.TargetPath = $env:GWT_TARGET_EXE
+$sc.Arguments = $env:GWT_TARGET_ARGS
+$sc.WorkingDirectory = Split-Path -Parent $env:GWT_TARGET_EXE
+$sc.IconLocation = ($env:GWT_TARGET_EXE + ',0')
+$sc.Description = $env:GWT_LNK_MARKER
+$sc.Save()
+Write-Output $lnkPath
+`;
+  const res = await runWindowsPowerShell(ps, {
+    env: {
+      ...process.env,
+      GWT_LNK_NAME: OWN_WIN_SHORTCUT_NAME,
+      GWT_TARGET_EXE: exe,
+      GWT_TARGET_ARGS: REMOTE_DEBUG_FLAG,
+      GWT_LNK_MARKER: OWN_WIN_SHORTCUT_MARKER,
+    },
+    timeout: 10000,
+  });
+  if (!res.ok || !res.stdout) {
+    throw new Error(res.stderr || res.error || '创建 Windows 启动快捷方式失败');
+  }
+  return {
+    name: OWN_WIN_SHORTCUT_NAME,
+    path: res.stdout,
+    kind: 'own',
+    provider: 'glass-wallpaper-theme',
+  };
+}
+
+async function uninstallWindowsOwnShortcuts() {
+  const ps = `
+$ws = New-Object -ComObject WScript.Shell
+$dirs = @(
+  [Environment]::GetFolderPath('Desktop'),
+  [Environment]::GetFolderPath('Programs')
+)
+$removed = @()
+foreach ($d in $dirs) {
+  if (-not $d -or -not (Test-Path $d)) { continue }
+  Get-ChildItem -Path $d -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+    try {
+      $sc = $ws.CreateShortcut($_.FullName)
+      if ($sc.Description -and $sc.Description.Contains($env:GWT_LNK_MARKER)) {
+        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop
+        $removed += $_.FullName
+      }
+    } catch {}
+  }
+}
+$removed | ConvertTo-Json -Compress
+`;
+  const res = await runWindowsPowerShell(ps, {
+    env: { ...process.env, GWT_LNK_MARKER: OWN_WIN_SHORTCUT_MARKER },
+    timeout: 10000,
+  });
+  if (!res.ok || !res.stdout) return [];
+  try {
+    const parsed = JSON.parse(res.stdout);
+    const arr = Array.isArray(parsed) ? parsed : [parsed];
+    return arr.filter(Boolean);
+  } catch {
+    return [];
+  }
 }
 
 function ensureIdeArgvIfDirExists(homeDir = homedir(), env = process.env) {
@@ -540,9 +647,7 @@ function ensureIdeArgvIfDirExists(homeDir = homedir(), env = process.env) {
   const needsNewlineForComma = needsComma && trailingLineCommentRe.test(before);
   const commaInsert = needsComma ? (needsNewlineForComma ? '\n  ,' : ',') : '';
   const next = `${before}${commaInsert}\n  "remote-debugging-port": "0" /* Added by Glass Wallpaper Theme */\n}\n`;
-  const tmp = `${argvPath}.${process.pid}.tmp`;
-  writeFileSync(tmp, next, 'utf8');
-  renameSync(tmp, argvPath);
+  atomicWriteFileSync(argvPath, next, 'utf8');
   return { touched: true, path: argvPath };
 }
 
@@ -575,14 +680,18 @@ export async function installCompatibleLauncher({ forceOwn = false } = {}) {
   } else if (process.platform === 'linux') {
     created = installLinuxDesktopEntry(status.hostApp);
   } else if (process.platform === 'win32') {
-    const updatedPaths = await patchWindowsShortcuts();
-    created = {
-      name: 'Antigravity.lnk',
-      path: updatedPaths[0] || '',
-      updatedPaths,
-      kind: 'own',
-      provider: 'glass-wallpaper-theme',
-    };
+    const updatedPaths = forceOwn ? [] : await patchWindowsShortcuts();
+    if (updatedPaths.length > 0) {
+      created = {
+        name: basename(updatedPaths[0]),
+        path: updatedPaths[0],
+        updatedPaths,
+        kind: 'external',
+        provider: 'windows-shortcut',
+      };
+    } else {
+      created = await createWindowsOwnShortcut(status.hostApp);
+    }
   }
 
   invalidateLauncherCache();
@@ -615,6 +724,9 @@ export async function uninstallOwnLauncher() {
       rmSync(desktopFile, { force: true });
       removed.push(desktopFile);
     }
+  } else if (process.platform === 'win32') {
+    const winRemoved = await uninstallWindowsOwnShortcuts();
+    removed.push(...winRemoved);
   }
   invalidateLauncherCache();
   return {
@@ -671,22 +783,47 @@ export async function relaunchWithDebug({ useExistingLauncher = true } = {}) {
   }
 
   if (process.platform === 'win32') {
+    const reuse = useExistingLauncher && status.preferredLauncher ? status.preferredLauncher : null;
     const exe = status.hostApp.executablePath;
-    if (!exe) return { ok: false, error: '未找到 Antigravity.exe' };
-    const ps = [
-      'Start-Sleep -Milliseconds 600;',
-      'Get-Process -Name "Antigravity" -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue;',
-      'Start-Sleep -Milliseconds 1200;',
-      `Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '${REMOTE_DEBUG_FLAG}';`,
-    ].join(' ');
-    const child = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      env: cleanEnv,
+    if (!reuse && !exe) return { ok: false, error: '未找到 Antigravity.exe' };
+    const ps = `
+Start-Sleep -Milliseconds 500
+$names = @('Antigravity', 'Antigravity Desktop', 'Antigravity IDE')
+$procs = Get-Process -Name $names -ErrorAction SilentlyContinue
+foreach ($p in $procs) {
+  try { [void]$p.CloseMainWindow() } catch {}
+}
+for ($i = 0; $i -lt 24; $i++) {
+  if (-not (Get-Process -Name $names -ErrorAction SilentlyContinue)) { break }
+  Start-Sleep -Milliseconds 250
+}
+$remain = Get-Process -Name $names -ErrorAction SilentlyContinue
+if ($remain) {
+  $remain | Stop-Process -Force -ErrorAction SilentlyContinue
+  for ($i = 0; $i -lt 12; $i++) {
+    if (-not (Get-Process -Name $names -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Milliseconds 200
+  }
+}
+if ($env:GWT_RELAUNCH_LNK) {
+  Start-Process -FilePath $env:GWT_RELAUNCH_LNK
+} else {
+  Start-Process -FilePath $env:GWT_RELAUNCH_EXE -ArgumentList $env:GWT_RELAUNCH_ARGS
+}
+`;
+    spawnDetachedPowerShell(ps, {
+      env: {
+        ...cleanEnv,
+        GWT_RELAUNCH_LNK: reuse ? reuse.path : '',
+        GWT_RELAUNCH_EXE: exe || '',
+        GWT_RELAUNCH_ARGS: REMOTE_DEBUG_FLAG,
+      },
     });
-    child.unref();
-    return { ok: true, relaunchMode: 'windows-direct', launcherName: basename(exe) };
+    return {
+      ok: true,
+      relaunchMode: reuse ? `reuse:${reuse.provider}` : 'windows-direct',
+      launcherName: reuse ? reuse.name : basename(exe),
+    };
   }
 
   const exe = status.hostApp.executablePath;

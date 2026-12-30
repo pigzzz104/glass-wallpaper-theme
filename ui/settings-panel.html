@@ -39,10 +39,14 @@
       background-color: transparent !important;
     }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
       font-size: 13px;
       line-height: 1.45;
     }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.32); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.5); }
     #app {
       padding: 14px 16px 20px;
     }
@@ -368,7 +372,7 @@
       border: 1px solid var(--border);
       background: rgba(0,0,0,0.16);
       color: inherit;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-family: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
       font-size: 12px;
       text-transform: uppercase;
       outline: none;
@@ -416,7 +420,7 @@
       border-radius: 6px;
       padding: 2px 7px;
       font-size: 11px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-family: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
       cursor: pointer;
     }
     .ext-chip:hover { border-color: var(--accent); }
@@ -432,7 +436,7 @@
       background: rgba(128, 128, 128, 0.08);
     }
     .rule-ext {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-family: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
       font-size: 11px;
       font-weight: 600;
       padding: 1px 6px;
@@ -546,7 +550,17 @@
       if (!cleaned) return '';
       const segs = cleaned.split(/[\\/]/);
       const base = segs[segs.length - 1] || cleaned;
-      return base.replace(/\.(?:app|exe)$/i, '');
+      return base.replace(/\.(?:app|exe|lnk|cmd|bat)$/i, '');
+    }
+
+    function sameLocalPath(a, b) {
+      const sa = String(a || '').trim();
+      const sb = String(b || '').trim();
+      if (!sa || !sb) return sa === sb;
+      if (/win/i.test(navigator.platform || navigator.userAgent || '')) {
+        return sa.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase() === sb.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+      }
+      return sa.replace(/\/+$/, '') === sb.replace(/\/+$/, '');
     }
 
     function escapeHtml(raw) {
@@ -883,7 +897,7 @@
             <button type="button" class="dropzone" id="btn-dropzone">选择或拖入壁纸</button>
             <input type="file" id="inp-file" accept="image/*,video/mp4,video/webm,video/quicktime,video/ogg,video/x-matroska,.png,.jpg,.jpeg,.webp,.gif,.apng,.avif,.svg,.bmp,.mp4,.webm,.mov,.m4v,.ogv,.mkv" style="display:none"/>
             ${(state.userWallpapers || []).length ? `<div class="wp-grid">${(state.userWallpapers || []).slice(0, 8).map((w) => {
-              const active = slot.customWallpaperPath === w.path;
+              const active = sameLocalPath(slot.customWallpaperPath, w.path);
               const thumb = escapeHtml(buildWallpaperUrl({ file: w.name, motion: 'static', v: w.mtimeMs || 0 }));
               const safeName = escapeHtml(w.name);
               const safePath = escapeHtml(w.path);

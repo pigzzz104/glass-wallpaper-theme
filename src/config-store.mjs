@@ -6,12 +6,12 @@ import {
   readdirSync,
   readFileSync,
   readSync,
-  renameSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
+import { atomicWriteFileSync } from './platform-helpers.mjs';
 import {
   BUILTIN_WALLPAPERS_DIR,
   CONFIG_FILE,
@@ -196,7 +196,7 @@ export function normalizeFileOpenRules(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const [k, v] of Object.entries(raw)) {
     const ext = normalizeFileExtToken(k);
-    const app = String(v || '').trim().replace(/\/+$/, '');
+    const app = String(v || '').trim().replace(/[\\/]+$/, '');
     if (ext && app) {
       out[ext] = app;
     }
@@ -397,16 +397,31 @@ export function normalizeConfig(raw) {
   };
 }
 
+let lastLoadedConfig = null;
+
 export function loadConfig() {
-  try {
-    if (existsSync(CONFIG_FILE)) {
-      const parsed = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'));
-      return normalizeConfig(parsed);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      if (existsSync(CONFIG_FILE)) {
+        const parsed = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'));
+        const normalized = normalizeConfig(parsed);
+        lastLoadedConfig = normalized;
+        return normalized;
+      }
+      return normalizeConfig(DEFAULT_CONFIG);
+    } catch (err) {
+      if (
+        process.platform === 'win32' &&
+        (err?.code === 'EPERM' || err?.code === 'EBUSY' || err?.code === 'EACCES') &&
+        attempt < 2
+      ) {
+        continue;
+      }
+      if (lastLoadedConfig) return lastLoadedConfig;
+      return normalizeConfig(DEFAULT_CONFIG);
     }
-  } catch {
-    // 配置文件损坏时回退默认值
   }
-  return normalizeConfig(DEFAULT_CONFIG);
+  return lastLoadedConfig || normalizeConfig(DEFAULT_CONFIG);
 }
 
 export function saveConfig(partial, { replace = false, preserveUpdatedAt = false, targetMode = '' } = {}) {
@@ -464,9 +479,8 @@ export function saveConfig(partial, { replace = false, preserveUpdatedAt = false
     updatedAt: preserveUpdatedAt && base.updatedAt ? base.updatedAt : Date.now(),
   });
   mkdirSync(DATA_DIR, { recursive: true });
-  const tmpPath = `${CONFIG_FILE}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmpPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-  renameSync(tmpPath, CONFIG_FILE);
+  atomicWriteFileSync(CONFIG_FILE, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  lastLoadedConfig = next;
   return next;
 }
 

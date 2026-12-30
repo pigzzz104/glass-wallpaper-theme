@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.3.3';
+export const BUNDLE_VERSION = '2.4.0';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -895,7 +895,7 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sideb
   border: 1px solid var(--gwt-lg-border, var(--border, rgba(148, 163, 184, 0.24)));
   box-shadow: var(--gwt-lg-popover-shadow, 0 12px 32px rgba(0, 0, 0, 0.26));
   color: var(--popover-foreground, var(--foreground, #e8ecf4));
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
   font-size: 12.5px;
   line-height: 1.35;
   user-select: none;
@@ -999,7 +999,7 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sideb
 const PANEL_SHADOW_CSS = `
 :host {
   all: initial;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
   color: var(--foreground, #e8ecf4);
 }
 * { box-sizing: border-box; }
@@ -1500,7 +1500,7 @@ input[type="range"] {
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(0, 0, 0, 0.2);
   color: inherit;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
   font-size: 12px;
   text-transform: uppercase;
   outline: none;
@@ -1576,7 +1576,7 @@ input[type="range"] {
   border-radius: 6px;
   padding: 2px 7px;
   font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
   cursor: pointer;
 }
 .panel.light .ext-chip {
@@ -1611,7 +1611,7 @@ input[type="range"] {
   background: rgba(15, 23, 42, 0.04);
 }
 .rule-ext {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
   font-size: 11px;
   font-weight: 600;
   padding: 1px 6px;
@@ -2969,11 +2969,20 @@ export function buildInjectionExpression(initialPayload) {
       if (um && um.isConnected && um.parentElement) {
         return { container: um.parentElement, beforeNode: um };
       }
-      const container =
-        document.querySelector('[data-main-content-header="true"] .agy-layout-vars.flex.items-center.justify-end') ||
-        document.querySelector('[data-main-content-header="true"] .flex.items-center.justify-end') ||
-        null;
-      return container ? { container, beforeNode: null } : null;
+      const preferred = document.querySelector('[data-main-content-header="true"] .agy-layout-vars.flex.items-center.justify-end');
+      if (preferred) {
+        return { container: preferred, beforeNode: null };
+      }
+      const candidates = document.querySelectorAll('[data-main-content-header="true"] .flex.items-center.justify-end');
+      for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i];
+        if (el.closest('[data-testid*="window-control"], [data-window-controls], .window-controls')) continue;
+        if (el.querySelector('[data-testid*="window-control"], [aria-label="Minimize"], [aria-label="Close"], [aria-label="最小化"], [aria-label="关闭"]')) {
+          continue;
+        }
+        return { container: el, beforeNode: null };
+      }
+      return null;
     }
 
     function ensureTriggerButton() {
@@ -3360,7 +3369,7 @@ export function buildInjectionExpression(initialPayload) {
       const wpCardsHtml = (state.userWallpapers || [])
         .slice(0, 8)
         .map((w) => {
-          const isActive = slot.wallpaperMode === 'custom' && slot.customWallpaperPath === w.path;
+          const isActive = slot.wallpaperMode === 'custom' && sameLocalPath(slot.customWallpaperPath, w.path);
           const safeName = escapeHtml(w.name);
           const safePath = escapeHtml(w.path);
           const thumbUrl = escapeHtml(apiUrl('/api/wallpaper', { file: w.name, motion: 'static', v: w.mtimeMs || 0 }));
@@ -4231,11 +4240,21 @@ export function buildInjectionExpression(initialPayload) {
 
     const IS_MAC_HOST = /mac/i.test(navigator.platform || navigator.userAgent || '');
     const IS_WIN_HOST = /win/i.test(navigator.platform || navigator.userAgent || '');
-    const REVEAL_ACTION_LABEL = IS_MAC_HOST ? '在访达中打开' : IS_WIN_HOST ? '在资源管理器中打开' : '在文件管理器中打开';
+    const REVEAL_ACTION_LABEL = IS_MAC_HOST ? '在访达中打开' : IS_WIN_HOST ? '在文件资源管理器中显示' : '在文件管理器中显示';
     const REVEAL_MENU_LABEL = IS_MAC_HOST ? '在“访达”中显示' : IS_WIN_HOST ? '在文件资源管理器中显示' : '在文件管理器中显示';
     const NATIVE_REVEAL_LABEL_RE = /访达|Finder|文件资源管理器|File Explorer|文件管理器|File Manager/i;
     const MENU_ITEM_ATTR = 'data-agy-gwt-menu-item';
     let finderSvgSeq = 0;
+
+    function sameLocalPath(a, b) {
+      const sa = String(a || '').trim();
+      const sb = String(b || '').trim();
+      if (!sa || !sb) return sa === sb;
+      if (IS_WIN_HOST) {
+        return sa.replace(/\\//g, '\\\\').replace(/\\\\+$/, '').toLowerCase() === sb.replace(/\\//g, '\\\\').replace(/\\\\+$/, '').toLowerCase();
+      }
+      return sa.replace(/\\/+$/, '') === sb.replace(/\\/+$/, '');
+    }
 
     function makeFinderIconSvg(size = 16) {
       if (IS_MAC_HOST) {
@@ -4254,6 +4273,25 @@ export function buildInjectionExpression(initialPayload) {
           '<rect width="512" height="512" rx="15%" fill="url(#' + idA + ')"/>' +
           '<path fill="url(#' + idB + ')" d="M435.2 0H274.4c-21.2 49.2-59.2 129.6-60.8 283.4a9.9 9.9 0 0010 10.1h58.7a9.9 9.9 0 019.9 10.2A933.3 933.3 0 00311.3 512h123.9a76.8 76.8 0 0076.8-76.8V76.8A76.8 76.8 0 00435.2 0z"/>' +
           '<path fill="none" stroke="#000000" stroke-linecap="round" stroke-width="20" d="M371 149v34m-229-34v34m263.4 147.2a215.2 215.2 0 01-298.8 0"/>' +
+          '</svg>'
+        );
+      }
+      if (IS_WIN_HOST) {
+        const idW1 = 'agy-gwt-wa-' + (++finderSvgSeq);
+        const idW2 = 'agy-gwt-wb-' + finderSvgSeq;
+        return (
+          '<svg xmlns="http://www.w3.org/2000/svg" width="' +
+          size +
+          '" height="' +
+          size +
+          '" viewBox="0 0 24 24" aria-hidden="true" class="shrink-0">' +
+          '<defs>' +
+          '<linearGradient id="' + idW1 + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7c852"/><stop offset="1" stop-color="#d89b1d"/></linearGradient>' +
+          '<linearGradient id="' + idW2 + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe17d"/><stop offset="1" stop-color="#f4b938"/></linearGradient>' +
+          '</defs>' +
+          '<path fill="url(#' + idW1 + ')" d="M2.5 5.5A2 2 0 0 1 4.5 3.5h4.3a2 2 0 0 1 1.4.58l1.2 1.2a2 2 0 0 0 1.4.58h6.7a2 2 0 0 1 2 2v1.64H2.5V5.5Z"/>' +
+          '<rect x="2" y="7.5" width="20" height="12.5" rx="2.2" fill="url(#' + idW2 + ')"/>' +
+          '<rect x="7.5" y="15.4" width="9" height="4.6" rx="1.1" fill="#0078d4"/>' +
           '</svg>'
         );
       }
@@ -4278,11 +4316,11 @@ export function buildInjectionExpression(initialPayload) {
       if (!cleaned) return '';
       const segs = cleaned.split(/[\\\\/]/);
       const base = segs[segs.length - 1] || cleaned;
-      return base.replace(/\\.(?:app|exe)$/i, '');
+      return base.replace(/\\.(?:app|exe|lnk|cmd|bat)$/i, '');
     }
 
     function extractLowerExt(rawPath) {
-      const plain = uriToDisplayPath(rawPath).split(/[?#]/)[0];
+      const plain = uriToDisplayPath(rawPath).split(/[?#]/)[0].replace(/(?::\\d+){1,2}$/, '');
       const segs = plain.split(/[\\\\/]/);
       const base = segs[segs.length - 1] || '';
       const dotIdx = base.lastIndexOf('.');
@@ -4328,6 +4366,8 @@ export function buildInjectionExpression(initialPayload) {
         el.id = FILE_TOAST_ID;
         document.body.appendChild(el);
       }
+      const floatingTrigger = document.querySelector('#' + TRIGGER_ID + '[data-gwt-floating="1"]');
+      el.style.bottom = floatingTrigger ? '60px' : '18px';
       el.textContent = String(msg);
       if (fileToastTimer) clearTimeout(fileToastTimer);
       fileToastTimer = setTimeout(() => {
@@ -4345,7 +4385,13 @@ export function buildInjectionExpression(initialPayload) {
       if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^[a-zA-Z]:[\\\\/]/.test(trimmed)) {
         return '';
       }
-      if (trimmed.startsWith('/') || trimmed.startsWith('~/') || /^[a-zA-Z]:[\\\\/]/.test(trimmed)) {
+      if (
+        trimmed.startsWith('/') ||
+        trimmed.startsWith('~/') ||
+        trimmed.startsWith('~\\\\') ||
+        /^[a-zA-Z]:[\\\\/]/.test(trimmed) ||
+        /^\\\\\\\\[^\\\\]+\\\\[^\\\\]+/.test(trimmed)
+      ) {
         return trimmed;
       }
       return '';
@@ -4355,16 +4401,31 @@ export function buildInjectionExpression(initialPayload) {
       const s = String(raw || '').trim();
       if (!s) return '';
       if (/^file:\\/\\//i.test(s)) {
-        const noQuery = s.split(/[?#]/)[0];
-        let p = noQuery.replace(/^file:\\/\\/(?:localhost)?/i, '');
-        if (/^\\/[a-zA-Z]:/.test(p)) p = p.slice(1);
         try {
-          return decodeURIComponent(p);
+          const parsed = new URL(s);
+          let p = parsed.pathname || '';
+          try {
+            p = decodeURIComponent(p);
+          } catch {}
+          if (parsed.hostname && parsed.hostname.toLowerCase() !== 'localhost') {
+            return '\\\\\\\\' + parsed.hostname + p.replace(/\\//g, '\\\\');
+          }
+          if (/^\\/[a-zA-Z]:/.test(p)) {
+            p = p.slice(1);
+            return IS_WIN_HOST ? p.replace(/\\//g, '\\\\') : p;
+          }
+          return IS_WIN_HOST ? p.replace(/\\//g, '\\\\') : p;
         } catch {
-          return p;
+          const noQuery = s.split(/[?#]/)[0];
+          let p = noQuery.replace(/^file:\\/\\/(?:localhost)?/i, '');
+          try {
+            p = decodeURIComponent(p);
+          } catch {}
+          if (/^\\/[a-zA-Z]:/.test(p)) p = p.slice(1);
+          return IS_WIN_HOST ? p.replace(/\\//g, '\\\\') : p;
         }
       }
-      return s;
+      return IS_WIN_HOST && /^[a-zA-Z]:\\//.test(s) ? s.replace(/\\//g, '\\\\') : s;
     }
 
     function getReactFiber(el) {

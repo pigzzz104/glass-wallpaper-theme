@@ -1,5 +1,4 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { execFile } from 'node:child_process';
 import { basename, extname, join } from 'node:path';
 import { Response, SidecarApp } from 'sidecar_sdk';
 import {
@@ -24,6 +23,7 @@ import {
   resetSettingsConfig,
 } from './settings-actions.mjs';
 import { UI_PANEL_HTML, USER_WALLPAPERS_DIR } from './paths.mjs';
+import { pickLocalAppFile, pickLocalWallpaperFile } from './platform-helpers.mjs';
 import {
   inspectLauncherStatus,
   installCompatibleLauncher,
@@ -50,46 +50,6 @@ function jsonResp(data, status = 200) {
     status,
     contentType: 'application/json; charset=utf-8',
     headers: NO_STORE,
-  });
-}
-
-function pickLocalFile() {
-  return new Promise((resolve) => {
-    if (process.platform === 'darwin') {
-      const script = [
-        'try',
-        'set f to choose file with prompt "选择静态图片或动态视频壁纸" of type {"public.image", "public.movie", "public.svg-image", "com.compuserve.gif", "org.webmproject.webm"}',
-        'POSIX path of f',
-        'on error',
-        '""',
-        'end try',
-      ].join('\n');
-      execFile('osascript', ['-e', script], { timeout: 60000 }, (err, stdout) => {
-        resolve(err ? '' : String(stdout || '').trim());
-      });
-      return;
-    }
-    resolve('');
-  });
-}
-
-function pickLocalApp() {
-  return new Promise((resolve) => {
-    if (process.platform === 'darwin') {
-      const script = [
-        'try',
-        'set f to choose file with prompt "选择打开程序" of type {"com.apple.application-bundle"} default location (POSIX file "/Applications")',
-        'POSIX path of f',
-        'on error',
-        '""',
-        'end try',
-      ].join('\n');
-      execFile('osascript', ['-e', script], { timeout: 60000 }, (err, stdout) => {
-        resolve(err ? '' : String(stdout || '').trim().replace(/\/+$/, ''));
-      });
-      return;
-    }
-    resolve('');
   });
 }
 
@@ -240,7 +200,7 @@ app.api(
   '/api/pick-file',
   async (data) => {
     try {
-      const picked = await pickLocalFile();
+      const picked = await pickLocalWallpaperFile();
       return jsonResp(applyPickedWallpaperPath(picked, { targetMode: data?.targetMode, skipThemeDiskWrite: true }));
     } catch (err) {
       return jsonResp({ ok: false, error: err?.message || '选择文件失败' }, err?.statusCode || 400);
@@ -257,7 +217,7 @@ app.api(
       if (!exts.length) {
         return jsonResp({ ok: false, error: '请先输入文件扩展名，如 md 或 pdf' }, 400);
       }
-      const picked = await pickLocalApp();
+      const picked = await pickLocalAppFile();
       if (!picked) {
         return jsonResp({ ok: true, cancelled: true, app: '', exts });
       }

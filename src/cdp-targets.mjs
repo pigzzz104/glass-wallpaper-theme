@@ -124,7 +124,9 @@ export async function discoverAntigravityTargets(env = process.env) {
         livePorts.push(port);
         for (const item of rawList) {
           if (!isAntigravityThemeTarget(item)) continue;
-          const wsUrl = String(item.webSocketDebuggerUrl || '').trim();
+          const wsUrl = String(item.webSocketDebuggerUrl || '')
+            .trim()
+            .replace(/^ws:\/\/localhost:/i, 'ws://127.0.0.1:');
           if (!wsUrl || seenWs.has(wsUrl)) continue;
           seenWs.add(wsUrl);
           targets.push({

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import http from 'node:http';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -56,10 +57,15 @@ async function notifyOrEnsureDaemon() {
   const spawnArgs = /--max-semi-space-size/.test(String(process.env.NODE_OPTIONS || ''))
     ? [DAEMON_PATH]
     : ['--max-semi-space-size=4', DAEMON_PATH];
+  const childEnv = { ...process.env };
+  if (process.versions.electron) {
+    childEnv.ELECTRON_RUN_AS_NODE = '1';
+  }
   const child = spawn(process.execPath, spawnArgs, {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
+    env: childEnv,
   });
   child.unref();
   for (let i = 0; i < 20; i++) {
@@ -105,9 +111,9 @@ function printHelp() {
   bubble-blur <0..40>            设置磨砂气泡模糊像素
   bubble-radius <6..30>          设置磨砂气泡圆角像素
   auto-color <on|off>            开关根据壁纸自动取色生成深浅双套主题
-  file-actions <on|off>          开关产物卡片与文件链接右键及侧栏访达打开
+  file-actions <on|off>          开关产物卡片、文件链接右键菜单与侧栏目录定位
   file-open <system|custom|list>         切换系统默认或按格式指定并查看规则
-  file-open set <extList> <app>          为指定扩展名绑定打开程序，如 md,markdown Typora
+  file-open set <extList> <app>          为指定扩展名绑定打开程序，如 md Typora 或 pdf "C:\\Program Files\\..."
   file-open remove <extList>             删除指定扩展名的自定义打开规则
   accent <auto|#rrggbb>          指定主题强调色或恢复自动取色
   sync-themes                    立即重新生成深浅双套原生主题文件
@@ -180,10 +186,59 @@ async function main() {
   if (cmd === 'stop') {
     const lease = readLease();
     if (lease && isPidAlive(lease.pid)) {
-      try {
-        process.kill(lease.pid, 'SIGTERM');
-      } catch {
-        // 忽略信号异常
+      let yielded = false;
+      if (lease.bridgePort && lease.bridgeToken) {
+        const body = JSON.stringify({ dispose: true });
+        yielded = await new Promise((resolveDone) => {
+          let settled = false;
+          const finish = (ok) => {
+            if (settled) return;
+            settled = true;
+            resolveDone(ok);
+          };
+          const req = http.request(
+            {
+              hostname: '127.0.0.1',
+              port: Number(lease.bridgePort),
+              path: '/api/internal/yield',
+              method: 'POST',
+              headers: {
+                'X-Gwt-Token': lease.bridgeToken,
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(body),
+                Connection: 'close',
+              },
+              agent: false,
+            },
+            (res) => {
+              res.resume();
+              finish(res.statusCode >= 200 && res.statusCode < 300);
+            }
+          );
+          req.setTimeout(1200, () => {
+            req.destroy();
+            finish(false);
+          });
+          req.on('error', () => finish(false));
+          req.end(body);
+        });
+      }
+      let exited = false;
+      if (yielded) {
+        for (let i = 0; i < 15; i++) {
+          if (!isPidAlive(lease.pid)) {
+            exited = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      }
+      if (!exited) {
+        try {
+          process.kill(lease.pid, 'SIGTERM');
+        } catch {
+          // 忽略信号异常
+        }
       }
     }
     const { targets } = await discoverAntigravityTargets();

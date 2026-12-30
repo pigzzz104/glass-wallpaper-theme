@@ -1,9 +1,7 @@
-import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import http from 'node:http';
-import { basename, dirname, extname, isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, extname, join } from 'node:path';
 import {
   MIME_BY_EXT,
   adjustSvgFit,
@@ -30,7 +28,14 @@ import {
   buildSettingsState,
   resetSettingsConfig,
 } from './settings-actions.mjs';
-import { UI_PANEL_HTML, USER_WALLPAPERS_DIR, expandUserPath } from './paths.mjs';
+import { UI_PANEL_HTML, USER_WALLPAPERS_DIR } from './paths.mjs';
+import {
+  pickLocalAppFile,
+  pickLocalWallpaperFile,
+  renameFileWithRetryAsync,
+  resolveLocalActionPath,
+  runSystemFileAction,
+} from './platform-helpers.mjs';
 import {
   inspectLauncherStatus,
   installCompatibleLauncher,
@@ -146,187 +151,19 @@ function streamRequestToUserWallpaper(req, rawFilename, maxBytes) {
         fail(Object.assign(new Error('Empty wallpaper payload'), { statusCode: 400 }));
         return;
       }
-      try {
-        renameSync(tmpPath, target.path);
-        settled = true;
-        resolve({
-          name: target.name,
-          path: target.path,
-          kind: target.kind,
-          size: total,
-        });
-      } catch (err) {
-        fail(err);
-      }
+      void renameFileWithRetryAsync(tmpPath, target.path)
+        .then(() => {
+          if (settled) return;
+          settled = true;
+          resolve({
+            name: target.name,
+            path: target.path,
+            kind: target.kind,
+            size: total,
+          });
+        })
+        .catch(fail);
     });
-  });
-}
-
-function resolveLocalActionPath(rawInput) {
-  const raw = String(rawInput || '').trim();
-  if (!raw) return '';
-  let candidate = '';
-  if (/^file:\/\//i.test(raw)) {
-    try {
-      const parsed = new URL(raw);
-      parsed.hash = '';
-      parsed.search = '';
-      candidate = fileURLToPath(parsed);
-    } catch {
-      const stripped = raw.replace(/^file:\/\//i, '').split(/[?#]/)[0];
-      try {
-        candidate = decodeURIComponent(stripped);
-      } catch {
-        candidate = stripped;
-      }
-    }
-  } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) && !/^[a-zA-Z]:[\\/]/.test(raw)) {
-    return '';
-  } else {
-    candidate = expandUserPath(raw);
-  }
-  if (!candidate || !isAbsolute(candidate)) return '';
-  if (existsSync(candidate)) return candidate;
-  const withoutLine = candidate.replace(/(?::\d+){1,2}$/, '');
-  if (withoutLine !== candidate && existsSync(withoutLine)) return withoutLine;
-  return candidate;
-}
-
-function runSystemFileAction(action, targetPath, { openApp = '' } = {}) {
-  return new Promise((resolve, reject) => {
-    const isReveal = action === 'reveal';
-    const customApp = action === 'open' ? String(openApp || '').trim().replace(/\/+$/, '') : '';
-    let cmd = '';
-    let args = [];
-    let opts = { timeout: 15000 };
-    if (process.platform === 'darwin') {
-      cmd = 'open';
-      if (isReveal) {
-        args = ['-R', targetPath];
-      } else if (customApp) {
-        args = ['-a', customApp, targetPath];
-      } else {
-        args = [targetPath];
-      }
-    } else if (process.platform === 'win32') {
-      opts = { timeout: 15000, windowsHide: true };
-      if (isReveal) {
-        cmd = 'explorer.exe';
-        args = [`/select,${targetPath}`];
-      } else if (customApp) {
-        cmd = customApp;
-        args = [targetPath];
-      } else {
-        cmd = 'cmd.exe';
-        args = ['/c', 'start', '', targetPath];
-      }
-    } else {
-      let openTarget = targetPath;
-      if (isReveal) {
-        try {
-          openTarget = statSync(targetPath).isDirectory() ? targetPath : dirname(targetPath);
-        } catch {
-          openTarget = dirname(targetPath);
-        }
-        cmd = 'xdg-open';
-        args = [openTarget];
-      } else if (customApp) {
-        cmd = customApp;
-        args = [targetPath];
-      } else {
-        cmd = 'xdg-open';
-        args = [openTarget];
-      }
-    }
-    execFile(cmd, args, opts, (err) => {
-      if (err) {
-        reject(new Error(err.message || '执行系统文件操作失败'));
-        return;
-      }
-      resolve();
-    });
-  });
-}
-
-function pickLocalAppFile() {
-  return new Promise((resolve) => {
-    if (process.platform === 'darwin') {
-      const script = [
-        'try',
-        'set f to choose file with prompt "选择打开程序" of type {"com.apple.application-bundle"} default location (POSIX file "/Applications")',
-        'POSIX path of f',
-        'on error',
-        '""',
-        'end try',
-      ].join('\n');
-      execFile('osascript', ['-e', script], { timeout: 60000 }, (err, stdout) => {
-        if (err) {
-          resolve('');
-          return;
-        }
-        resolve(String(stdout || '').trim().replace(/\/+$/, ''));
-      });
-      return;
-    }
-    if (process.platform === 'win32') {
-      const ps = [
-        'Add-Type -AssemblyName System.Windows.Forms;',
-        '$d = New-Object System.Windows.Forms.OpenFileDialog;',
-        '$d.Filter = "Applications|*.exe;*.cmd;*.bat;*.lnk|All Files|*.*";',
-        'if ($d.ShowDialog() -eq "OK") { Write-Output $d.FileName }',
-      ].join(' ');
-      execFile(
-        'powershell.exe',
-        ['-NoProfile', '-STA', '-Command', ps],
-        { timeout: 60000, windowsHide: true },
-        (err, stdout) => {
-          resolve(err ? '' : String(stdout || '').trim());
-        }
-      );
-      return;
-    }
-    resolve('');
-  });
-}
-
-function pickLocalWallpaperFile() {
-  return new Promise((resolve) => {
-    if (process.platform === 'darwin') {
-      const script = [
-        'try',
-        'set f to choose file with prompt "选择壁纸文件" of type {"public.image", "public.movie", "public.svg-image", "com.compuserve.gif", "org.webmproject.webp", "org.webmproject.webm", "public.avif"}',
-        'POSIX path of f',
-        'on error',
-        '""',
-        'end try',
-      ].join('\n');
-      execFile('osascript', ['-e', script], { timeout: 60000 }, (err, stdout) => {
-        if (err) {
-          resolve('');
-          return;
-        }
-        resolve(String(stdout || '').trim());
-      });
-      return;
-    }
-    if (process.platform === 'win32') {
-      const ps = [
-        'Add-Type -AssemblyName System.Windows.Forms;',
-        '$d = New-Object System.Windows.Forms.OpenFileDialog;',
-        '$d.Filter = "Wallpaper Files|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.apng;*.avif;*.svg;*.bmp;*.mp4;*.webm;*.mov;*.m4v;*.ogv;*.mkv|All Files|*.*";',
-        'if ($d.ShowDialog() -eq "OK") { Write-Output $d.FileName }',
-      ].join(' ');
-      execFile(
-        'powershell.exe',
-        ['-NoProfile', '-STA', '-Command', ps],
-        { timeout: 60000, windowsHide: true },
-        (err, stdout) => {
-          resolve(err ? '' : String(stdout || '').trim());
-        }
-      );
-      return;
-    }
-    resolve('');
   });
 }
 
@@ -559,9 +396,19 @@ export async function startBridgeServer({
     }
 
     if (method === 'POST' && pathname === '/api/internal/yield') {
-      sendJson(res, 200, { ok: true });
+      let dispose = false;
+      try {
+        const buf = await readBodyBuffer(req, MAX_JSON_BODY);
+        if (buf.length) {
+          const parsed = JSON.parse(buf.toString('utf8'));
+          dispose = parsed?.dispose === true;
+        }
+      } catch {
+        // 忽略空或非 JSON 请求体
+      }
+      sendJson(res, 200, { ok: true, dispose });
       if (typeof onYield === 'function') {
-        onYield();
+        onYield({ dispose });
       }
       return;
     }

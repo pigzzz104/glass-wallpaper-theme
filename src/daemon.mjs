@@ -1,7 +1,7 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, watch, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, watch, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { basename, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { startBridgeServer } from './bridge-server.mjs';
 import { evaluateOnTarget } from './cdp-client.mjs';
 import { discoverAntigravityTargets } from './cdp-targets.mjs';
@@ -16,7 +16,8 @@ import {
 } from './config-store.mjs';
 import { buildPublicPresets } from './settings-actions.mjs';
 import { BUNDLE_VERSION, buildDisposeExpression, buildInjectionExpression, buildPushStateExpression } from './page-bundle.mjs';
-import { CONFIG_FILE, DATA_DIR, resolveLeaseFilePath } from './paths.mjs';
+import { CONFIG_FILE, DATA_DIR, isSameFilePath, resolveLeaseFilePath } from './paths.mjs';
+import { atomicWriteFileSync } from './platform-helpers.mjs';
 
 const SYNC_ACTIVE_INTERVAL_MS = 15_000;
 const SYNC_BOOT_INTERVAL_MS = 400;
@@ -48,9 +49,7 @@ function readLease(leasePath) {
 
 function writeLease(leasePath, data) {
   try {
-    const tmp = `${leasePath}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(data), 'utf8');
-    renameSync(tmp, leasePath);
+    atomicWriteFileSync(leasePath, JSON.stringify(data), 'utf8');
   } catch {
     // 忽略临时目录写入失败
   }
@@ -291,8 +290,8 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
       onConfigChanged: () => {
         void triggerSync(false);
       },
-      onYield: () => {
-        setTimeout(() => void shutdown({ dispose: false }), 20);
+      onYield: (opts) => {
+        setTimeout(() => void shutdown({ dispose: Boolean(opts?.dispose) }), 20);
       },
       getStatus: () => ({
         ...lastStatus,
@@ -515,8 +514,16 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
 
   try {
     mkdirSync(DATA_DIR, { recursive: true });
+    const configBasename = basename(CONFIG_FILE);
     fsWatcher = watch(DATA_DIR, (_eventType, filename) => {
-      if (filename && basename(String(filename)) !== basename(CONFIG_FILE)) return;
+      if (filename) {
+        const changed = basename(String(filename));
+        const matched =
+          process.platform === 'win32'
+            ? changed.toLowerCase() === configBasename.toLowerCase()
+            : changed === configBasename;
+        if (!matched) return;
+      }
       if (configDebounce) clearTimeout(configDebounce);
       configDebounce = setTimeout(() => {
         configDebounce = null;
@@ -524,12 +531,20 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
         void triggerSync(false);
       }, 60);
     });
+    fsWatcher.on('error', () => {
+      // Windows 目录权限抖动或重建时静默回退轮询
+    });
   } catch {
     // 目录监听失败时仍由轮询保底
   }
 
   if (process.stdin && typeof process.stdin.on === 'function') {
     let stdinBuf = '';
+    const onSupervisedPipeClosed = () => {
+      if (process.env.AGY_GWT_SUPERVISED === '1') {
+        void shutdown({ dispose: true });
+      }
+    };
     process.stdin.setEncoding('utf8');
     process.stdin.on('data', (chunk) => {
       stdinBuf += chunk;
@@ -546,11 +561,9 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
         }
       }
     });
-    process.stdin.on('end', () => {
-      if (process.env.AGY_GWT_SUPERVISED === '1') {
-        void shutdown({ dispose: true });
-      }
-    });
+    process.stdin.on('end', onSupervisedPipeClosed);
+    process.stdin.on('close', onSupervisedPipeClosed);
+    process.stdin.on('error', onSupervisedPipeClosed);
   }
 
   process.once('SIGTERM', () => void shutdown({ dispose: true }));
@@ -560,7 +573,7 @@ export async function runThemeDaemon({ once = false, disposeOnly = false } = {})
 
 const isMainEntry =
   Boolean(process.argv[1]) &&
-  pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+  isSameFilePath(resolve(process.argv[1]), fileURLToPath(import.meta.url));
 
 if (isMainEntry) {
   const args = new Set(process.argv.slice(2));

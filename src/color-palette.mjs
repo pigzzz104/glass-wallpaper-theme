@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { PLUGIN_ROOT } from './paths.mjs';
+import { atomicWriteFileSync } from './platform-helpers.mjs';
 
 export const THEMES_DIR = join(PLUGIN_ROOT, 'themes');
 export const DARK_THEME_FILE = join(THEMES_DIR, 'glass-adaptive-dark.json');
@@ -481,16 +482,10 @@ export function writeAdaptiveThemePair(pair) {
       } catch {
         // 读取失败时重写
       }
-      const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
       try {
-        writeFileSync(tmp, serialized, 'utf8');
-        renameSync(tmp, filePath);
+        atomicWriteFileSync(filePath, serialized, 'utf8');
       } catch {
-        try {
-          if (existsSync(tmp)) unlinkSync(tmp);
-        } catch {
-          // 忽略临时文件清理失败
-        }
+        // 忽略单文件写入失败
       }
     }
   } catch {

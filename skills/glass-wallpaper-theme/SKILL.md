@@ -37,6 +37,10 @@ node ~/.gemini/config/plugins/glass-wallpaper-theme/scripts/cli.mjs accent auto
 node ~/.gemini/config/plugins/glass-wallpaper-theme/scripts/cli.mjs accent "#818CF8"
 node ~/.gemini/config/plugins/glass-wallpaper-theme/scripts/cli.mjs sync-themes
 
+# 独立开关产物卡片、文件链接右键菜单与侧栏访达打开按钮
+node ~/.gemini/config/plugins/glass-wallpaper-theme/scripts/cli.mjs file-actions on
+node ~/.gemini/config/plugins/glass-wallpaper-theme/scripts/cli.mjs file-actions off
+
 # 启动器检查、安装与带调试参数重启，自动兼容已有桌宠与 usage-monitor 启动器
 node ~/.gemini/config/plugins/glass-wallpaper-theme/scripts/setup-launcher.mjs status
 node ~/.gemini/config/plugins/glass-wallpaper-theme/scripts/setup-launcher.mjs install

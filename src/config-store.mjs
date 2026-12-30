@@ -160,6 +160,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   },
   autoThemeColor: true,
   showTopbarButton: true,
+  fileQuickActions: true,
   updatedAt: 0,
 });
 
@@ -338,6 +339,7 @@ export function normalizeConfig(raw) {
     },
     autoThemeColor: src.autoThemeColor !== false,
     showTopbarButton: src.showTopbarButton !== false,
+    fileQuickActions: src.fileQuickActions !== false,
     updatedAt: Number(src.updatedAt || 0) || Date.now(),
   };
 }

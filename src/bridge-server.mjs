@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import http from 'node:http';
-import { basename, extname, join } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   MIME_BY_EXT,
   adjustSvgFit,
@@ -27,7 +28,7 @@ import {
   buildSettingsState,
   resetSettingsConfig,
 } from './settings-actions.mjs';
-import { UI_PANEL_HTML, USER_WALLPAPERS_DIR } from './paths.mjs';
+import { UI_PANEL_HTML, USER_WALLPAPERS_DIR, expandUserPath } from './paths.mjs';
 import {
   inspectLauncherStatus,
   installCompatibleLauncher,
@@ -155,6 +156,76 @@ function streamRequestToUserWallpaper(req, rawFilename, maxBytes) {
       } catch (err) {
         fail(err);
       }
+    });
+  });
+}
+
+function resolveLocalActionPath(rawInput) {
+  const raw = String(rawInput || '').trim();
+  if (!raw) return '';
+  let candidate = '';
+  if (/^file:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      parsed.hash = '';
+      parsed.search = '';
+      candidate = fileURLToPath(parsed);
+    } catch {
+      const stripped = raw.replace(/^file:\/\//i, '').split(/[?#]/)[0];
+      try {
+        candidate = decodeURIComponent(stripped);
+      } catch {
+        candidate = stripped;
+      }
+    }
+  } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) && !/^[a-zA-Z]:[\\/]/.test(raw)) {
+    return '';
+  } else {
+    candidate = expandUserPath(raw);
+  }
+  if (!candidate || !isAbsolute(candidate)) return '';
+  if (existsSync(candidate)) return candidate;
+  const withoutLine = candidate.replace(/(?::\d+){1,2}$/, '');
+  if (withoutLine !== candidate && existsSync(withoutLine)) return withoutLine;
+  return candidate;
+}
+
+function runSystemFileAction(action, targetPath) {
+  return new Promise((resolve, reject) => {
+    const isReveal = action === 'reveal';
+    let cmd = '';
+    let args = [];
+    let opts = { timeout: 15000 };
+    if (process.platform === 'darwin') {
+      cmd = 'open';
+      args = isReveal ? ['-R', targetPath] : [targetPath];
+    } else if (process.platform === 'win32') {
+      opts = { timeout: 15000, windowsHide: true };
+      if (isReveal) {
+        cmd = 'explorer.exe';
+        args = [`/select,${targetPath}`];
+      } else {
+        cmd = 'cmd.exe';
+        args = ['/c', 'start', '', targetPath];
+      }
+    } else {
+      let openTarget = targetPath;
+      if (isReveal) {
+        try {
+          openTarget = statSync(targetPath).isDirectory() ? targetPath : dirname(targetPath);
+        } catch {
+          openTarget = dirname(targetPath);
+        }
+      }
+      cmd = 'xdg-open';
+      args = [openTarget];
+    }
+    execFile(cmd, args, opts, (err) => {
+      if (err) {
+        reject(new Error(err.message || '执行系统文件操作失败'));
+        return;
+      }
+      resolve();
     });
   });
 }
@@ -572,6 +643,32 @@ export async function startBridgeServer({
         sendJson(res, 200, out);
       } catch (err) {
         sendJson(res, err?.statusCode || 400, { ok: false, error: err?.message || 'Upload failed' });
+      }
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/file-action') {
+      try {
+        const buf = await readBodyBuffer(req, MAX_JSON_BODY);
+        const body = buf.length ? JSON.parse(buf.toString('utf8')) : {};
+        const action = body?.action === 'reveal' ? 'reveal' : body?.action === 'open' ? 'open' : '';
+        if (!action) {
+          sendJson(res, 400, { ok: false, error: '无效的文件操作类型' });
+          return;
+        }
+        const resolved = resolveLocalActionPath(body?.path);
+        if (!resolved) {
+          sendJson(res, 400, { ok: false, error: '无效的本地文件路径' });
+          return;
+        }
+        if (!existsSync(resolved)) {
+          sendJson(res, 404, { ok: false, error: '文件不存在' });
+          return;
+        }
+        await runSystemFileAction(action, resolved);
+        sendJson(res, 200, { ok: true, action, path: resolved });
+      } catch (err) {
+        sendJson(res, err?.statusCode || 500, { ok: false, error: err?.message || '文件操作失败' });
       }
       return;
     }

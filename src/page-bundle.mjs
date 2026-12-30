@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.2.8';
+export const BUNDLE_VERSION = '2.3.0';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -880,6 +880,105 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sideb
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
+
+/* 产物卡片与文件链接右键菜单 */
+#agy-gwt-file-ctx-menu {
+  position: fixed;
+  z-index: 100002;
+  min-width: 158px;
+  padding: 4px;
+  border-radius: 10px;
+  background-color: color-mix(in oklab, var(--popover, var(--card, #1c1f2b)) 86%, transparent);
+  background-image: var(--gwt-lg-sheen, none);
+  backdrop-filter: blur(18px) saturate(1.3);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  border: 1px solid var(--gwt-lg-border, var(--border, rgba(148, 163, 184, 0.24)));
+  box-shadow: var(--gwt-lg-popover-shadow, 0 12px 32px rgba(0, 0, 0, 0.26));
+  color: var(--popover-foreground, var(--foreground, #e8ecf4));
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 12.5px;
+  line-height: 1.35;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+
+#agy-gwt-file-ctx-menu .agy-gwt-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 110ms ease;
+}
+
+#agy-gwt-file-ctx-menu .agy-gwt-ctx-item:hover {
+  background-color: color-mix(in oklab, var(--primary, #818cf8) 18%, transparent);
+}
+
+#agy-gwt-file-ctx-menu .agy-gwt-ctx-item svg {
+  flex-shrink: 0;
+  opacity: 0.86;
+}
+
+#agy-gwt-file-ctx-menu .agy-gwt-ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: color-mix(in oklab, var(--border, rgba(148, 163, 184, 0.24)) 80%, transparent);
+}
+
+/* 侧栏文件预览访达打开按钮 */
+[data-agy-gwt-reveal-btn="1"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--secondary-foreground, var(--muted-foreground, currentColor));
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+[data-agy-gwt-reveal-btn="1"]:hover {
+  background-color: var(--secondary, rgba(148, 163, 184, 0.16));
+  color: var(--foreground, inherit);
+}
+
+[data-agy-gwt-reveal-btn="1"] svg {
+  pointer-events: none;
+}
+
+#agy-gwt-file-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 100003;
+  max-width: 320px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background-color: color-mix(in oklab, var(--popover, var(--card, #1c1f2b)) 90%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--gwt-lg-border, var(--border, rgba(148, 163, 184, 0.24)));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
+  color: var(--popover-foreground, var(--foreground, #e8ecf4));
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
 `;
 
 const PANEL_SHADOW_CSS = `
@@ -1443,6 +1542,9 @@ export function buildInjectionExpression(initialPayload) {
     const WP_ROOT_ID = 'agy-gwt-wallpaper-root';
     const TRIGGER_ID = 'agy-gwt-trigger';
     const PANEL_HOST_ID = 'agy-gwt-panel-host';
+    const FILE_CTX_MENU_ID = 'agy-gwt-file-ctx-menu';
+    const FILE_TOAST_ID = 'agy-gwt-file-toast';
+    const REVEAL_BTN_ATTR = 'data-agy-gwt-reveal-btn';
 
     const state = {
       version: PAYLOAD.bundleVersion,
@@ -2900,6 +3002,10 @@ export function buildInjectionExpression(initialPayload) {
         renderWallpaper();
       }
       ensureTriggerButton();
+      syncSidebarRevealButtons();
+      if (state.config?.fileQuickActions === false) {
+        closeFileContextMenu();
+      }
 
       const body = { ...patch, targetMode: mode };
       const run = async () => {
@@ -3382,6 +3488,12 @@ export function buildInjectionExpression(initialPayload) {
         Math.round((slot.glassSaturation ?? 0.45) * 100) +
         '"></div>' +
         '</div>' +
+        '<div class="section">' +
+        '<div class="section-title">文件快捷操作</div>' +
+        '<div class="row"><span>产物与侧栏快捷打开</span><label class="switch"><input type="checkbox" id="gwt-file-actions"' +
+        (cfg.fileQuickActions !== false ? ' checked' : '') +
+        '><span></span></label></div>' +
+        '</div>' +
         '<div class="footer"><button class="btn" id="gwt-reset" style="flex:0 0 auto">恢复默认</button></div>';
 
       const $ = (sel) => panelShadow.querySelector(sel);
@@ -3402,6 +3514,11 @@ export function buildInjectionExpression(initialPayload) {
         }
       });
       $('#gwt-enabled')?.addEventListener('change', (e) => commitPatch({ enabled: e.target.checked }, true));
+      $('#gwt-file-actions')?.addEventListener('change', (e) => {
+        commitPatch({ fileQuickActions: e.target.checked }, true);
+        if (!e.target.checked) closeFileContextMenu();
+        syncSidebarRevealButtons();
+      });
       $('#gwt-share-wp')?.addEventListener('change', (e) => {
         commitPatch({ shareWallpaperAcrossModes: e.target.checked }, true, editMode);
         renderPanel();
@@ -3843,11 +3960,450 @@ export function buildInjectionExpression(initialPayload) {
       });
     }
 
+    const IS_MAC_HOST = /mac/i.test(navigator.platform || navigator.userAgent || '');
+    const IS_WIN_HOST = /win/i.test(navigator.platform || navigator.userAgent || '');
+    const REVEAL_ACTION_LABEL = IS_MAC_HOST ? '在访达中打开' : IS_WIN_HOST ? '在资源管理器中打开' : '在文件管理器中打开';
+    const NATIVE_REVEAL_LABEL_RE = /访达|Finder|文件资源管理器|File Explorer|文件管理器|File Manager/i;
+    const FOLDER_REVEAL_ICON_SVG =
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.9a2 2 0 0 1 1.56.75l1.08 1.35a2 2 0 0 0 1.56.75H18.5A2.5 2.5 0 0 1 21 9.35V17.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5Z"/><path d="M12 11v5"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/></svg>';
+    const OPEN_DEFAULT_ICON_SVG =
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>';
+    const COPY_PATH_ICON_SVG =
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+
+    let fileToastTimer = null;
+    let sidePanelObserver = null;
+    let observedSidePanelEl = null;
+    let sidebarRevealRaf = 0;
+
+    function isFileQuickActionsEnabled() {
+      return state.config?.fileQuickActions !== false;
+    }
+
+    function showFileToast(msg) {
+      if (state.disposed || !msg) return;
+      let el = document.getElementById(FILE_TOAST_ID);
+      if (!el) {
+        el = document.createElement('div');
+        el.id = FILE_TOAST_ID;
+        document.body.appendChild(el);
+      }
+      el.textContent = String(msg);
+      if (fileToastTimer) clearTimeout(fileToastTimer);
+      fileToastTimer = setTimeout(() => {
+        fileToastTimer = null;
+        const cur = document.getElementById(FILE_TOAST_ID);
+        if (cur) cur.remove();
+      }, 2200);
+    }
+
+    function extractLocalFileUri(raw) {
+      if (typeof raw !== 'string') return '';
+      const trimmed = raw.trim();
+      if (!trimmed) return '';
+      if (/^file:\\/\\//i.test(trimmed)) return trimmed;
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^[a-zA-Z]:[\\\\/]/.test(trimmed)) {
+        return '';
+      }
+      if (trimmed.startsWith('/') || trimmed.startsWith('~/') || /^[a-zA-Z]:[\\\\/]/.test(trimmed)) {
+        return trimmed;
+      }
+      return '';
+    }
+
+    function uriToDisplayPath(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      if (/^file:\\/\\//i.test(s)) {
+        const noQuery = s.split(/[?#]/)[0];
+        let p = noQuery.replace(/^file:\\/\\/(?:localhost)?/i, '');
+        if (/^\\/[a-zA-Z]:/.test(p)) p = p.slice(1);
+        try {
+          return decodeURIComponent(p);
+        } catch {
+          return p;
+        }
+      }
+      return s;
+    }
+
+    function getReactFiber(el) {
+      if (!el || typeof el !== 'object') return null;
+      const keys = Object.keys(el);
+      for (let i = 0; i < keys.length; i++) {
+        if (keys[i].startsWith('__reactFiber$')) return el[keys[i]];
+      }
+      return null;
+    }
+
+    function findUriInProps(props) {
+      if (!props || typeof props !== 'object') return '';
+      const candidates = [
+        props.fileUri,
+        props.sourceUri,
+        props.directoryUri,
+        props.uri,
+        props.href,
+        props.fileView && props.fileView.fileUri,
+        props.directoryView && props.directoryView.directoryUri,
+        props.artifactView && props.artifactView.artifact && props.artifactView.artifact.sourceUri,
+        props.artifact && props.artifact.sourceUri,
+        props.ari && props.ari.sourceUri,
+      ];
+      for (let i = 0; i < candidates.length; i++) {
+        const found = extractLocalFileUri(candidates[i]);
+        if (found) return found;
+      }
+      return '';
+    }
+
+    function resolveLocalFileFromElement(rawTarget) {
+      const target =
+        rawTarget && rawTarget.nodeType === 1
+          ? rawTarget
+          : rawTarget && rawTarget.parentElement
+            ? rawTarget.parentElement
+            : null;
+      if (!target) return null;
+
+      const revealBtn = target.closest('[' + REVEAL_BTN_ATTR + '="1"]');
+      if (revealBtn) {
+        const p = extractLocalFileUri(revealBtn.getAttribute('data-agy-gwt-path') || '');
+        if (p) return { path: p, kind: 'sidebar-btn', anchorEl: revealBtn };
+      }
+
+      const card = target.closest('[data-testid="artifact-card"], .artifact-card');
+      if (card) {
+        const uriNode = card.querySelector('[data-uri]');
+        if (uriNode) {
+          const p = extractLocalFileUri(uriNode.getAttribute('data-uri') || '');
+          if (p) return { path: p, kind: 'artifact-card', anchorEl: card };
+        }
+        let cur = getReactFiber(card);
+        for (let depth = 0; depth < 16 && cur; depth++, cur = cur.return) {
+          const mp = cur.memoizedProps;
+          if (mp && mp.target && mp.target.isBookmarkCard) {
+            const bmUrl = mp.target.targetUrl ? String(mp.target.targetUrl) : '';
+            if (/^https?:\\/\\//i.test(bmUrl)) return null;
+          }
+          const found = findUriInProps(mp);
+          if (found) return { path: found, kind: 'artifact-card', anchorEl: card };
+        }
+        const headerEl = card.querySelector('[data-testid="artifact-card-header"]');
+        if (headerEl) {
+          const nodes = headerEl.querySelectorAll('*');
+          for (let i = 0; i < Math.min(nodes.length, 8); i++) {
+            let f = getReactFiber(nodes[i]);
+            for (let d = 0; d < 6 && f; d++, f = f.return) {
+              const found = findUriInProps(f.memoizedProps);
+              if (found) return { path: found, kind: 'artifact-card', anchorEl: card };
+            }
+          }
+        }
+        return null;
+      }
+
+      const linkEl = target.closest('[data-uri], a[href^="file:"], button.inline-pill, [data-testid="comment-pill"]');
+      if (linkEl) {
+        const directAttrs = [
+          linkEl.getAttribute('data-uri'),
+          linkEl.getAttribute('href'),
+          linkEl.getAttribute('title'),
+        ];
+        for (let i = 0; i < directAttrs.length; i++) {
+          const found = extractLocalFileUri(directAttrs[i] || '');
+          if (found) return { path: found, kind: 'file-link', anchorEl: linkEl };
+        }
+        let cur = getReactFiber(linkEl);
+        for (let depth = 0; depth < 10 && cur; depth++, cur = cur.return) {
+          const found = findUriInProps(cur.memoizedProps);
+          if (found) return { path: found, kind: 'file-link', anchorEl: linkEl };
+        }
+      }
+      return null;
+    }
+
+    async function triggerFileAction(action, rawPath) {
+      const targetPath = extractLocalFileUri(rawPath);
+      if (!targetPath) return;
+      try {
+        await apiFetch('/api/file-action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, path: targetPath }),
+        });
+      } catch (err) {
+        showFileToast(err?.message || '文件操作失败');
+      }
+    }
+
+    function closeFileContextMenu() {
+      const menu = document.getElementById(FILE_CTX_MENU_ID);
+      if (menu) menu.remove();
+    }
+
+    function openFileContextMenu(x, y, filePath) {
+      closeFileContextMenu();
+      const menu = document.createElement('div');
+      menu.id = FILE_CTX_MENU_ID;
+      menu.setAttribute('role', 'menu');
+
+      const addItem = (label, iconSvg, onSelect) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'agy-gwt-ctx-item';
+        btn.setAttribute('role', 'menuitem');
+        btn.innerHTML = iconSvg + '<span>' + escapeHtml(label) + '</span>';
+        btn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeFileContextMenu();
+          onSelect();
+        });
+        menu.appendChild(btn);
+      };
+
+      addItem('默认打开', OPEN_DEFAULT_ICON_SVG, () => {
+        void triggerFileAction('open', filePath);
+      });
+      addItem(REVEAL_ACTION_LABEL, FOLDER_REVEAL_ICON_SVG, () => {
+        void triggerFileAction('reveal', filePath);
+      });
+
+      const sep = document.createElement('div');
+      sep.className = 'agy-gwt-ctx-sep';
+      menu.appendChild(sep);
+
+      addItem('复制路径', COPY_PATH_ICON_SVG, () => {
+        const plain = uriToDisplayPath(filePath);
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(plain).then(
+            () => showFileToast('已复制路径'),
+            () => showFileToast('复制路径失败')
+          );
+        }
+      });
+
+      menu.style.left = Math.max(8, Math.round(x)) + 'px';
+      menu.style.top = Math.max(8, Math.round(y)) + 'px';
+      document.body.appendChild(menu);
+
+      const rect = menu.getBoundingClientRect();
+      const maxX = Math.max(8, window.innerWidth - rect.width - 8);
+      const maxY = Math.max(8, window.innerHeight - rect.height - 8);
+      menu.style.left = Math.min(Math.max(8, Math.round(x)), maxX) + 'px';
+      menu.style.top = Math.min(Math.max(8, Math.round(y)), maxY) + 'px';
+    }
+
+    function onDocumentContextMenu(ev) {
+      if (state.disposed || !isFileQuickActionsEnabled()) return;
+      const target = ev.target;
+      const host = document.getElementById(PANEL_HOST_ID);
+      const ctxMenu = document.getElementById(FILE_CTX_MENU_ID);
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+      if (host && path.includes(host)) return;
+      if (ctxMenu && path.includes(ctxMenu)) {
+        ev.preventDefault();
+        return;
+      }
+      const hit = resolveLocalFileFromElement(target);
+      if (!hit || !hit.path) {
+        closeFileContextMenu();
+        return;
+      }
+      ev.preventDefault();
+      ev.stopPropagation();
+      openFileContextMenu(ev.clientX, ev.clientY, hit.path);
+    }
+
+    function onDocumentPointerDown(ev) {
+      const ctxMenu = document.getElementById(FILE_CTX_MENU_ID);
+      if (!ctxMenu) return;
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+      if (path.includes(ctxMenu)) return;
+      closeFileContextMenu();
+    }
+
+    function onDocumentKeyDown(ev) {
+      if (ev.key === 'Escape') {
+        closeFileContextMenu();
+      }
+    }
+
+    function onWindowBlur() {
+      closeFileContextMenu();
+    }
+
+    function actionListHasNativeReveal(actions) {
+      if (!Array.isArray(actions)) return false;
+      for (let i = 0; i < actions.length; i++) {
+        const item = actions[i];
+        if (!item || typeof item !== 'object') continue;
+        if (item.iconName && item.iconName.displayName === 'OSFileExplorer') return true;
+        const label = String(item.tooltip || item.ariaLabel || '');
+        if (label && NATIVE_REVEAL_LABEL_RE.test(label)) return true;
+      }
+      return false;
+    }
+
+    function inspectSidebarHeader(headerEl) {
+      if (!headerEl || headerEl.children.length < 2) return null;
+      const titleEl = headerEl.children[0];
+      const actionsEl = headerEl.children[1];
+      let hasNativeReveal = false;
+      let filePath = '';
+
+      const nativeBtns = actionsEl.querySelectorAll('button:not([' + REVEAL_BTN_ATTR + '="1"])');
+      for (let i = 0; i < nativeBtns.length; i++) {
+        const b = nativeBtns[i];
+        const label = String(b.getAttribute('aria-label') || '') + ' ' + String(b.getAttribute('title') || '');
+        if (NATIVE_REVEAL_LABEL_RE.test(label)) {
+          hasNativeReveal = true;
+        }
+      }
+
+      const probeStart =
+        actionsEl.querySelector('[data-testid="more-actions-overflow"]') ||
+        actionsEl.querySelector('[data-testid="artifact-refresh"]') ||
+        actionsEl.querySelector('[data-testid="file-view-refresh"]') ||
+        nativeBtns[0] ||
+        actionsEl;
+      let cur = getReactFiber(probeStart);
+      for (let depth = 0; depth < 18 && cur; depth++, cur = cur.return) {
+        const mp = cur.memoizedProps;
+        if (!mp) continue;
+        if (!hasNativeReveal && (actionListHasNativeReveal(mp.overflowActions) || actionListHasNativeReveal(mp.mainActions))) {
+          hasNativeReveal = true;
+        }
+        if (!filePath) {
+          const found = findUriInProps(mp);
+          if (found) filePath = found;
+        }
+      }
+
+      if (!filePath) {
+        const uriNodes = titleEl.querySelectorAll('[data-uri]');
+        if (uriNodes.length > 0) {
+          const lastUri = uriNodes[uriNodes.length - 1].getAttribute('data-uri') || '';
+          filePath = extractLocalFileUri(lastUri);
+        }
+      }
+
+      if (!filePath) {
+        const titleNodes = titleEl.querySelectorAll('*');
+        for (let i = 0; i < Math.min(titleNodes.length, 10) && !filePath; i++) {
+          let f = getReactFiber(titleNodes[i]);
+          for (let d = 0; d < 8 && f && !filePath; d++, f = f.return) {
+            const found = findUriInProps(f.memoizedProps);
+            if (found) filePath = found;
+          }
+        }
+      }
+
+      return { actionsEl, hasNativeReveal, filePath };
+    }
+
+    function removeAllSidebarRevealButtons() {
+      document.querySelectorAll('[' + REVEAL_BTN_ATTR + '="1"]').forEach((el) => el.remove());
+    }
+
+    function syncSidebarRevealButtons() {
+      if (state.disposed) return;
+      if (!isFileQuickActionsEnabled()) {
+        removeAllSidebarRevealButtons();
+        return;
+      }
+      const sideBody = document.querySelector('[data-side-panel-body="true"]');
+      if (!sideBody) return;
+
+      const headerSet = new Set();
+      sideBody.querySelectorAll('.group\\\\/file-row').forEach((el) => headerSet.add(el));
+      sideBody
+        .querySelectorAll('[data-testid="more-actions-overflow"], [data-testid="artifact-refresh"], [data-testid="file-view-refresh"]')
+        .forEach((btn) => {
+          const row = btn.closest('.group\\\\/file-row') || (btn.parentElement && btn.parentElement.parentElement);
+          if (row && row.children.length >= 2) headerSet.add(row);
+        });
+
+      headerSet.forEach((headerEl) => {
+        const info = inspectSidebarHeader(headerEl);
+        if (!info || !info.actionsEl) return;
+        const existing = info.actionsEl.querySelector('[' + REVEAL_BTN_ATTR + '="1"]');
+        if (!info.filePath || info.hasNativeReveal) {
+          if (existing) existing.remove();
+          return;
+        }
+        let btn = existing;
+        if (!btn) {
+          btn = document.createElement('button');
+          btn.type = 'button';
+          btn.setAttribute(REVEAL_BTN_ATTR, '1');
+          btn.title = REVEAL_ACTION_LABEL;
+          btn.setAttribute('aria-label', REVEAL_ACTION_LABEL);
+          btn.innerHTML = FOLDER_REVEAL_ICON_SVG;
+          btn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const p = btn.getAttribute('data-agy-gwt-path') || '';
+            if (p) void triggerFileAction('reveal', p);
+          });
+        }
+        if (btn.getAttribute('data-agy-gwt-path') !== info.filePath) {
+          btn.setAttribute('data-agy-gwt-path', info.filePath);
+        }
+        const anchor =
+          info.actionsEl.querySelector('[data-testid="more-actions-overflow"]') ||
+          info.actionsEl.querySelector('[data-testid="sidebar-toggle"]') ||
+          info.actionsEl.firstElementChild;
+        if (btn.parentElement !== info.actionsEl) {
+          if (anchor && anchor.parentElement === info.actionsEl) {
+            info.actionsEl.insertBefore(btn, anchor);
+          } else {
+            info.actionsEl.prepend(btn);
+          }
+        }
+      });
+    }
+
+    function scheduleSidebarRevealSync() {
+      if (state.disposed || sidebarRevealRaf) return;
+      sidebarRevealRaf = requestAnimationFrame(() => {
+        sidebarRevealRaf = 0;
+        syncSidebarRevealButtons();
+      });
+    }
+
+    function ensureSidePanelObserver() {
+      if (state.disposed || typeof MutationObserver !== 'function') return;
+      const sideBody = document.querySelector('[data-side-panel-body="true"]');
+      if (sideBody === observedSidePanelEl) return;
+      if (sidePanelObserver) {
+        try { sidePanelObserver.disconnect(); } catch {}
+      }
+      observedSidePanelEl = sideBody || null;
+      if (!sideBody) return;
+      sidePanelObserver = new MutationObserver(() => {
+        if (!state.disposed && isFileQuickActionsEnabled()) {
+          scheduleSidebarRevealSync();
+        }
+      });
+      sidePanelObserver.observe(sideBody, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['hidden', 'data-uri'],
+      });
+    }
+
     function onDocumentClick(ev) {
+      const ctxMenu = document.getElementById(FILE_CTX_MENU_ID);
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+      if (ctxMenu && !path.includes(ctxMenu)) {
+        closeFileContextMenu();
+      }
       if (!state.panelOpen) return;
       const host = document.getElementById(PANEL_HOST_ID);
       const trigger = document.getElementById(TRIGGER_ID);
-      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
       if (host && path.includes(host)) return;
       if (trigger && path.includes(trigger)) return;
       togglePanel(false);
@@ -3909,6 +4465,7 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     function onViewportScrollCapture(ev) {
+      closeFileContextMenu();
       const t = ev.target;
       if (t && t.nodeType === 1 && t.getAttribute && t.getAttribute('data-testid') === 'autoscroll-viewport') {
         observeConversationBubbles(false);
@@ -3924,11 +4481,14 @@ export function buildInjectionExpression(initialPayload) {
       syncSidebarBackdropMetrics();
       syncBrowserHoleClip();
       ensureTriggerButton();
+      ensureSidePanelObserver();
+      syncSidebarRevealButtons();
       observeConversationBubbles(true);
     }
 
     function onRouteChange() {
       if (state.disposed) return;
+      closeFileContextMenu();
       syncRouteState();
       requestAnimationFrame(() => {
         if (state.disposed) return;
@@ -3938,6 +4498,8 @@ export function buildInjectionExpression(initialPayload) {
           syncSidebarBackdropMetrics();
         }
         ensureTriggerButton();
+        ensureSidePanelObserver();
+        syncSidebarRevealButtons();
         observeConversationBubbles(true);
         if (getHostSlot().wallpaperMode === 'follow-native') {
           const liveNative = findNativeWallpaperSrc();
@@ -4054,6 +4616,8 @@ export function buildInjectionExpression(initialPayload) {
         if (state.disposed || document.hidden) return;
         syncRouteState();
         syncSidebarBackdropMetrics();
+        ensureSidePanelObserver();
+        syncSidebarRevealButtons();
         observeConversationBubbles(false);
         const hostSlot = getHostSlot();
         const shell = document.querySelector('.agy-inset-shell');
@@ -4311,9 +4875,13 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     document.addEventListener('click', onDocumentClick, true);
+    document.addEventListener('contextmenu', onDocumentContextMenu, true);
+    document.addEventListener('mousedown', onDocumentPointerDown, true);
+    document.addEventListener('keydown', onDocumentKeyDown, true);
     document.addEventListener('scroll', onViewportScrollCapture, { capture: true, passive: true });
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('resize', onWindowResize);
+    window.addEventListener('blur', onWindowBlur);
     installRouteHooks();
     startBodyModeObserver();
     startHealthCheck();
@@ -4346,6 +4914,7 @@ export function buildInjectionExpression(initialPayload) {
         }
         const prevEnabled = Boolean(state.config?.enabled);
         const prevShowBtn = Boolean(state.config?.showTopbarButton);
+        const prevFileActions = state.config?.fileQuickActions !== false;
         const prevHostSlot = getHostSlot();
         const prevSidebar = prevHostSlot?.extendSidebar !== false;
         const prevMediaSig = [
@@ -4365,6 +4934,7 @@ export function buildInjectionExpression(initialPayload) {
 
         const nextEnabled = Boolean(state.config?.enabled);
         const nextShowBtn = Boolean(state.config?.showTopbarButton);
+        const nextFileActions = state.config?.fileQuickActions !== false;
         const nextHostSlot = getHostSlot();
         const nextSidebar = nextHostSlot?.extendSidebar !== false;
         const nextMediaSig = [
@@ -4407,6 +4977,10 @@ export function buildInjectionExpression(initialPayload) {
           if (nextMediaSig !== prevMediaSig) {
             renderWallpaper();
           }
+          if (prevFileActions !== nextFileActions) {
+            if (!nextFileActions) closeFileContextMenu();
+            syncSidebarRevealButtons();
+          }
         }
         if (state.panelOpen && incomingAt > state.lastLocalCommitAt) {
           renderPanel();
@@ -4443,6 +5017,21 @@ export function buildInjectionExpression(initialPayload) {
           try { sidebarResizeObserver.disconnect(); } catch {}
           sidebarResizeObserver = null;
         }
+        if (sidePanelObserver) {
+          try { sidePanelObserver.disconnect(); } catch {}
+          sidePanelObserver = null;
+        }
+        observedSidePanelEl = null;
+        if (sidebarRevealRaf) {
+          cancelAnimationFrame(sidebarRevealRaf);
+          sidebarRevealRaf = 0;
+        }
+        if (fileToastTimer) {
+          clearTimeout(fileToastTimer);
+          fileToastTimer = null;
+        }
+        closeFileContextMenu();
+        removeAllSidebarRevealButtons();
         if (bubbleViewportObserver) {
           try { bubbleViewportObserver.disconnect(); } catch {}
           bubbleViewportObserver = null;
@@ -4468,9 +5057,13 @@ export function buildInjectionExpression(initialPayload) {
         }
         if (resizeRaf) cancelAnimationFrame(resizeRaf);
         document.removeEventListener('click', onDocumentClick, true);
+        document.removeEventListener('contextmenu', onDocumentContextMenu, true);
+        document.removeEventListener('mousedown', onDocumentPointerDown, true);
+        document.removeEventListener('keydown', onDocumentKeyDown, true);
         document.removeEventListener('scroll', onViewportScrollCapture, true);
         document.removeEventListener('visibilitychange', onVisibilityChange);
         window.removeEventListener('resize', onWindowResize);
+        window.removeEventListener('blur', onWindowBlur);
         window.removeEventListener('popstate', onRouteChange);
         if (origPushState) {
           if (history.pushState === wrappedPushState) {
@@ -4487,7 +5080,7 @@ export function buildInjectionExpression(initialPayload) {
           wrappedReplaceState = null;
         }
         document.querySelectorAll('[data-agy-gwt-main-col="1"]').forEach((el) => el.removeAttribute('data-agy-gwt-main-col'));
-        for (const id of [STYLE_ID, PALETTE_STYLE_ID, WP_ROOT_ID, TRIGGER_ID, PANEL_HOST_ID]) {
+        for (const id of [STYLE_ID, PALETTE_STYLE_ID, WP_ROOT_ID, TRIGGER_ID, PANEL_HOST_ID, FILE_CTX_MENU_ID, FILE_TOAST_ID]) {
           const el = document.getElementById(id);
           if (el) el.remove();
         }

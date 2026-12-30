@@ -919,6 +919,11 @@
           </div>
         </div>
 
+        <div class="card">
+          <h2>文件快捷操作</h2>
+          <div class="row"><span>产物与侧栏快捷打开</span><label class="switch"><input type="checkbox" id="chk-file-actions" ${c.fileQuickActions !== false ? 'checked' : ''}/><span></span></label></div>
+        </div>
+
         <div style="display:flex;justify-content:flex-end">
           <button class="btn" id="btn-reset">恢复默认</button>
         </div>
@@ -1027,6 +1032,7 @@
       document.getElementById('chk-sb')?.addEventListener('change', (e) => update({ extendSidebar: e.target.checked }, true));
       document.getElementById('chk-ab')?.addEventListener('change', (e) => update({ assistantBubbleEnabled: e.target.checked }, true));
       document.getElementById('chk-ub')?.addEventListener('change', (e) => update({ syncUserBubble: e.target.checked }, true));
+      document.getElementById('chk-file-actions')?.addEventListener('change', (e) => update({ fileQuickActions: e.target.checked }, true));
 
       document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
         const nextMode = b.dataset.mode;

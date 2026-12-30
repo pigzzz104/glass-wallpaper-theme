@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.3.2';
+export const BUNDLE_VERSION = '2.3.3';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -1562,6 +1562,105 @@ input[type="range"] {
 .app-input:focus,
 .panel.light .app-input:focus {
   border-color: var(--primary, #818cf8);
+}
+.ext-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+.ext-chip {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: pointer;
+}
+.panel.light .ext-chip {
+  border-color: rgba(15, 23, 42, 0.14);
+  background: rgba(15, 23, 42, 0.05);
+}
+.ext-chip:hover,
+.panel.light .ext-chip:hover {
+  border-color: var(--primary, #818cf8);
+}
+.ext-chip.configured {
+  border-color: color-mix(in oklab, var(--primary, #818cf8) 65%, transparent);
+  background: color-mix(in oklab, var(--primary, #818cf8) 20%, transparent);
+}
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.rule-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+}
+.panel.light .rule-item {
+  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(15, 23, 42, 0.04);
+}
+.rule-ext {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--primary, #818cf8) 24%, transparent);
+  flex-shrink: 0;
+}
+.rule-app {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rule-act {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.panel.light .rule-act {
+  border-color: rgba(15, 23, 42, 0.16);
+}
+.rule-act:hover,
+.panel.light .rule-act:hover {
+  border-color: var(--primary, #818cf8);
+}
+.rule-del {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.72;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.rule-del:hover {
+  opacity: 1;
+  background: rgba(239, 68, 68, 0.22);
+  color: #f87171;
 }
 `;
 
@@ -3536,22 +3635,69 @@ export function buildInjectionExpression(initialPayload) {
         (cfg.fileQuickActions !== false ? ' checked' : '') +
         '><span></span></label></div>' +
         (cfg.fileQuickActions !== false
-          ? '<div class="seg" style="margin-bottom:0">' +
-            '<button data-file-open-mode="system"' +
-            (cfg.fileOpenMode !== 'custom' ? ' class="active"' : '') +
-            '>系统默认</button>' +
-            '<button data-file-open-mode="custom"' +
-            (cfg.fileOpenMode === 'custom' ? ' class="active"' : '') +
-            '>指定程序</button>' +
-            '</div>' +
-            (cfg.fileOpenMode === 'custom'
-              ? '<div class="app-row">' +
-                '<input type="text" class="app-input" id="gwt-file-open-app" value="' +
-                escapeHtml(cfg.fileOpenApp || '') +
-                '" placeholder="程序名或路径" spellcheck="false"/>' +
-                '<button type="button" class="btn" id="gwt-pick-app" style="flex:0 0 auto">选择程序</button>' +
-                '</div>'
-              : '')
+          ? (() => {
+              const rules = cfg.fileOpenRules && typeof cfg.fileOpenRules === 'object' ? cfg.fileOpenRules : {};
+              const ruleEntries = Object.entries(rules);
+              const quickExts = ['.md', '.pdf', '.docx', '.xlsx', '.html', '.json'];
+              const rulesHtml = ruleEntries.length
+                ? '<div class="rule-list">' +
+                  ruleEntries
+                    .map(([ext, app]) => {
+                      const safeExt = escapeHtml(ext);
+                      const extLabel = ext === '*' ? '其他' : safeExt;
+                      const appName = escapeHtml(formatOpenAppName(app));
+                      const safeApp = escapeHtml(app);
+                      return (
+                        '<div class="rule-item"><span class="rule-ext">' +
+                        extLabel +
+                        '</span><span class="rule-app" title="' +
+                        safeApp +
+                        '">' +
+                        appName +
+                        '</span><button type="button" class="rule-act" data-rule-pick="' +
+                        safeExt +
+                        '">更换</button><button type="button" class="rule-del" data-rule-del="' +
+                        safeExt +
+                        '" title="删除">×</button></div>'
+                      );
+                    })
+                    .join('') +
+                  '</div>'
+                : '';
+              const chipsHtml =
+                '<div class="ext-chips">' +
+                quickExts
+                  .map(
+                    (ext) =>
+                      '<button type="button" class="ext-chip' +
+                      (rules[ext] ? ' configured' : '') +
+                      '" data-quick-ext="' +
+                      ext +
+                      '">' +
+                      ext +
+                      '</button>'
+                  )
+                  .join('') +
+                '</div>';
+              return (
+                '<div class="seg" style="margin-bottom:0">' +
+                '<button data-file-open-mode="system"' +
+                (cfg.fileOpenMode !== 'custom' ? ' class="active"' : '') +
+                '>系统默认</button>' +
+                '<button data-file-open-mode="custom"' +
+                (cfg.fileOpenMode === 'custom' ? ' class="active"' : '') +
+                '>按格式指定</button>' +
+                '</div>' +
+                (cfg.fileOpenMode === 'custom'
+                  ? rulesHtml +
+                    chipsHtml +
+                    '<div class="app-row">' +
+                    '<input type="text" class="app-input" id="gwt-file-open-ext" placeholder="扩展名，如 md, pdf" spellcheck="false"/>' +
+                    '<button type="button" class="btn" id="gwt-pick-app" style="flex:0 0 auto">选择程序</button>' +
+                    '</div>'
+                  : '')
+              );
+            })()
           : '') +
         '</div>' +
         '<div class="footer"><button class="btn" id="gwt-reset" style="flex:0 0 auto">恢复默认</button></div>';
@@ -3588,21 +3734,19 @@ export function buildInjectionExpression(initialPayload) {
           renderPanel();
         });
       });
-      const openAppInp = $('#gwt-file-open-app');
-      const commitOpenAppInput = () => {
-        if (!openAppInp) return;
-        commitPatch({ fileOpenMode: 'custom', fileOpenApp: openAppInp.value.trim() }, true);
-      };
-      openAppInp?.addEventListener('change', commitOpenAppInput);
-      openAppInp?.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') commitOpenAppInput();
-      });
-      $('#gwt-pick-app')?.addEventListener('click', async () => {
+      const pickPanelAppForExts = async (extInput) => {
+        const raw = String(extInput || '').trim();
+        if (!raw) {
+          state.errorMsg = '请先输入文件扩展名，如 md 或 pdf';
+          renderPanel();
+          $('#gwt-file-open-ext')?.focus();
+          return;
+        }
         try {
           const res = await apiFetch('/api/pick-app', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: '{}',
+            body: JSON.stringify({ extInput: raw }),
           });
           if (!res.cancelled && res.config) {
             state.config = res.config;
@@ -3614,6 +3758,35 @@ export function buildInjectionExpression(initialPayload) {
           state.errorMsg = err?.message || '选择程序失败';
           renderPanel();
         }
+      };
+      const openExtInp = $('#gwt-file-open-ext');
+      panelShadow.querySelectorAll('[data-quick-ext]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (openExtInp) {
+            openExtInp.value = btn.dataset.quickExt || '';
+            openExtInp.focus();
+          }
+        });
+      });
+      openExtInp?.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') void pickPanelAppForExts(openExtInp.value);
+      });
+      $('#gwt-pick-app')?.addEventListener('click', () => {
+        void pickPanelAppForExts(openExtInp ? openExtInp.value : '');
+      });
+      panelShadow.querySelectorAll('[data-rule-pick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          void pickPanelAppForExts(btn.dataset.rulePick || '');
+        });
+      });
+      panelShadow.querySelectorAll('[data-rule-del]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const ext = btn.dataset.ruleDel || '';
+          const nextRules = { ...(state.config?.fileOpenRules || {}) };
+          delete nextRules[ext];
+          commitPatch({ fileOpenRules: nextRules }, true);
+          renderPanel();
+        });
       });
       $('#gwt-share-wp')?.addEventListener('change', (e) => {
         commitPatch({ shareWallpaperAcrossModes: e.target.checked }, true, editMode);
@@ -4108,10 +4281,29 @@ export function buildInjectionExpression(initialPayload) {
       return base.replace(/\\.(?:app|exe)$/i, '');
     }
 
-    function getOpenActionLabel() {
+    function extractLowerExt(rawPath) {
+      const plain = uriToDisplayPath(rawPath).split(/[?#]/)[0];
+      const segs = plain.split(/[\\\\/]/);
+      const base = segs[segs.length - 1] || '';
+      const dotIdx = base.lastIndexOf('.');
+      if (dotIdx <= 0 || dotIdx === base.length - 1) return '';
+      return base.slice(dotIdx).toLowerCase();
+    }
+
+    function resolveCustomOpenApp(rawPath) {
       const cfg = state.config || {};
-      if (cfg.fileOpenMode === 'custom') {
-        const appName = formatOpenAppName(cfg.fileOpenApp);
+      if (cfg.fileOpenMode !== 'custom') return '';
+      const rules = cfg.fileOpenRules && typeof cfg.fileOpenRules === 'object' ? cfg.fileOpenRules : {};
+      const ext = extractLowerExt(rawPath);
+      if (ext && rules[ext]) return String(rules[ext]);
+      if (rules['*']) return String(rules['*']);
+      return '';
+    }
+
+    function getOpenActionLabel(rawPath) {
+      const matchedApp = resolveCustomOpenApp(rawPath);
+      if (matchedApp) {
+        const appName = formatOpenAppName(matchedApp);
         if (appName) return '用 ' + appName + ' 打开';
       }
       return '默认打开';
@@ -4311,9 +4503,15 @@ export function buildInjectionExpression(initialPayload) {
         menu.appendChild(btn);
       };
 
-      addItem(getOpenActionLabel(), OPEN_DEFAULT_ICON_SVG, () => {
+      const matchedApp = resolveCustomOpenApp(filePath);
+      addItem(getOpenActionLabel(filePath), OPEN_DEFAULT_ICON_SVG, () => {
         void triggerFileAction('open', filePath);
       });
+      if (matchedApp) {
+        addItem('系统默认打开', OPEN_DEFAULT_ICON_SVG, () => {
+          void triggerFileAction('open-system', filePath);
+        });
+      }
       addItem(REVEAL_ACTION_LABEL, makeFinderIconSvg(15), () => {
         void triggerFileAction('reveal', filePath);
       });
@@ -4535,7 +4733,11 @@ export function buildInjectionExpression(initialPayload) {
           menu.appendChild(item);
         };
 
-        appendNativeStyledItem('open', getOpenActionLabel(), OPEN_DEFAULT_ICON_SVG, 'open');
+        const matchedApp = resolveCustomOpenApp(info.filePath);
+        appendNativeStyledItem('open', getOpenActionLabel(info.filePath), OPEN_DEFAULT_ICON_SVG, 'open');
+        if (matchedApp) {
+          appendNativeStyledItem('open-system', '系统默认打开', OPEN_DEFAULT_ICON_SVG, 'open-system');
+        }
         appendNativeStyledItem('reveal', REVEAL_MENU_LABEL, makeFinderIconSvg(16), 'reveal');
       }
     }

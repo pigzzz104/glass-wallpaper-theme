@@ -162,9 +162,58 @@ export const DEFAULT_CONFIG = Object.freeze({
   showTopbarButton: true,
   fileQuickActions: true,
   fileOpenMode: 'system',
-  fileOpenApp: '',
+  fileOpenRules: {},
   updatedAt: 0,
 });
+
+export function normalizeFileExtToken(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return '';
+  if (s === '*' || s === '.*') return '*';
+  const cleaned = s.replace(/^\*+/, '').replace(/^\.+/, '');
+  if (!/^[a-z0-9][a-z0-9_-]{0,15}$/.test(cleaned)) return '';
+  return `.${cleaned}`;
+}
+
+export function parseExtensionList(raw) {
+  const tokens = Array.isArray(raw)
+    ? raw
+    : String(raw || '').split(/[,，\s;；/|]+/);
+  const out = [];
+  const seen = new Set();
+  for (const item of tokens) {
+    const norm = normalizeFileExtToken(item);
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+  }
+  return out;
+}
+
+export function normalizeFileOpenRules(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    const ext = normalizeFileExtToken(k);
+    const app = String(v || '').trim().replace(/\/+$/, '');
+    if (ext && app) {
+      out[ext] = app;
+    }
+  }
+  return out;
+}
+
+export function resolveOpenAppForPath(filePath, config) {
+  const cfg = config && typeof config === 'object' ? config : {};
+  if (cfg.fileOpenMode !== 'custom') return '';
+  const rules = normalizeFileOpenRules(cfg.fileOpenRules);
+  const cleanPath = String(filePath || '').trim().split(/[?#]/)[0];
+  const ext = extname(cleanPath).toLowerCase();
+  if (ext && rules[ext]) return rules[ext];
+  if (rules['*']) return rules['*'];
+  return '';
+}
 
 function clampNumber(val, min, max, fallback) {
   const n = Number(val);
@@ -343,7 +392,7 @@ export function normalizeConfig(raw) {
     showTopbarButton: src.showTopbarButton !== false,
     fileQuickActions: src.fileQuickActions !== false,
     fileOpenMode: src.fileOpenMode === 'custom' ? 'custom' : 'system',
-    fileOpenApp: String(src.fileOpenApp || '').trim().replace(/\/+$/, ''),
+    fileOpenRules: normalizeFileOpenRules(src.fileOpenRules),
     updatedAt: Number(src.updatedAt || 0) || Date.now(),
   };
 }

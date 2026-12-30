@@ -13,8 +13,10 @@ import {
   listPresets,
   listUserWallpapers,
   loadConfig,
+  parseExtensionList,
   prepareUserWallpaperTarget,
   resolveActiveWallpaperAsset,
+  resolveOpenAppForPath,
   resolvePresetPath,
   saveConfig,
   syncAdaptiveThemesFromConfig,
@@ -190,10 +192,10 @@ function resolveLocalActionPath(rawInput) {
   return candidate;
 }
 
-function runSystemFileAction(action, targetPath, { openMode = 'system', openApp = '' } = {}) {
+function runSystemFileAction(action, targetPath, { openApp = '' } = {}) {
   return new Promise((resolve, reject) => {
     const isReveal = action === 'reveal';
-    const customApp = !isReveal && openMode === 'custom' ? String(openApp || '').trim().replace(/\/+$/, '') : '';
+    const customApp = action === 'open' ? String(openApp || '').trim().replace(/\/+$/, '') : '';
     let cmd = '';
     let args = [];
     let opts = { timeout: 15000 };
@@ -708,7 +710,14 @@ export async function startBridgeServer({
       try {
         const buf = await readBodyBuffer(req, MAX_JSON_BODY);
         const body = buf.length ? JSON.parse(buf.toString('utf8')) : {};
-        const action = body?.action === 'reveal' ? 'reveal' : body?.action === 'open' ? 'open' : '';
+        const action =
+          body?.action === 'reveal'
+            ? 'reveal'
+            : body?.action === 'open'
+              ? 'open'
+              : body?.action === 'open-system'
+                ? 'open-system'
+                : '';
         if (!action) {
           sendJson(res, 400, { ok: false, error: '无效的文件操作类型' });
           return;
@@ -723,11 +732,9 @@ export async function startBridgeServer({
           return;
         }
         const cfg = loadConfig();
-        await runSystemFileAction(action, resolved, {
-          openMode: cfg.fileOpenMode,
-          openApp: cfg.fileOpenApp,
-        });
-        sendJson(res, 200, { ok: true, action, path: resolved });
+        const openApp = action === 'open' ? resolveOpenAppForPath(resolved, cfg) : '';
+        await runSystemFileAction(action, resolved, { openApp });
+        sendJson(res, 200, { ok: true, action, path: resolved, openApp });
       } catch (err) {
         sendJson(res, err?.statusCode || 500, { ok: false, error: err?.message || '文件操作失败' });
       }
@@ -736,16 +743,28 @@ export async function startBridgeServer({
 
     if (method === 'POST' && pathname === '/api/pick-app') {
       try {
-        const picked = await pickLocalAppFile();
-        if (!picked) {
-          sendJson(res, 200, { ok: true, cancelled: true, app: '' });
+        const buf = await readBodyBuffer(req, MAX_JSON_BODY);
+        const body = buf.length ? JSON.parse(buf.toString('utf8')) : {};
+        const exts = parseExtensionList(body?.exts ?? body?.extInput ?? '');
+        if (!exts.length) {
+          sendJson(res, 400, { ok: false, error: '请先输入文件扩展名，如 md 或 pdf' });
           return;
         }
-        const out = applyConfigPatch({ fileOpenMode: 'custom', fileOpenApp: picked });
+        const picked = await pickLocalAppFile();
+        if (!picked) {
+          sendJson(res, 200, { ok: true, cancelled: true, app: '', exts });
+          return;
+        }
+        const cur = loadConfig();
+        const nextRules = { ...(cur.fileOpenRules || {}) };
+        for (const ext of exts) {
+          nextRules[ext] = picked;
+        }
+        const out = applyConfigPatch({ fileOpenMode: 'custom', fileOpenRules: nextRules });
         if (typeof onConfigChanged === 'function') {
           void onConfigChanged(out.config);
         }
-        sendJson(res, 200, { ...out, cancelled: false, app: picked });
+        sendJson(res, 200, { ...out, cancelled: false, app: picked, exts });
       } catch (err) {
         sendJson(res, err?.statusCode || 400, { ok: false, error: err?.message || '选择程序失败' });
       }

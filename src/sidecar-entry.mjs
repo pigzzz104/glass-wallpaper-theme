@@ -11,6 +11,7 @@ import {
   listPresets,
   listUserWallpapers,
   loadConfig,
+  parseExtensionList,
   resolveActiveWallpaperAsset,
   resolvePresetPath,
   unfreezeSvgAnimations,
@@ -250,14 +251,23 @@ app.api(
 
 app.api(
   '/api/pick-app',
-  async () => {
+  async (data) => {
     try {
+      const exts = parseExtensionList(data?.exts ?? data?.extInput ?? '');
+      if (!exts.length) {
+        return jsonResp({ ok: false, error: '请先输入文件扩展名，如 md 或 pdf' }, 400);
+      }
       const picked = await pickLocalApp();
       if (!picked) {
-        return jsonResp({ ok: true, cancelled: true, app: '' });
+        return jsonResp({ ok: true, cancelled: true, app: '', exts });
       }
-      const out = applyConfigPatch({ fileOpenMode: 'custom', fileOpenApp: picked }, { skipThemeDiskWrite: true });
-      return jsonResp({ ...out, cancelled: false, app: picked });
+      const cur = loadConfig();
+      const nextRules = { ...(cur.fileOpenRules || {}) };
+      for (const ext of exts) {
+        nextRules[ext] = picked;
+      }
+      const out = applyConfigPatch({ fileOpenMode: 'custom', fileOpenRules: nextRules }, { skipThemeDiskWrite: true });
+      return jsonResp({ ...out, cancelled: false, app: picked, exts });
     } catch (err) {
       return jsonResp({ ok: false, error: err?.message || '选择程序失败' }, err?.statusCode || 400);
     }

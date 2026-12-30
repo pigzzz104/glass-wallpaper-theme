@@ -408,6 +408,71 @@
       outline: none;
     }
     .app-input:focus { border-color: var(--accent); }
+    .ext-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+    .ext-chip {
+      border: 1px solid var(--border);
+      background: rgba(128, 128, 128, 0.08);
+      color: inherit;
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      cursor: pointer;
+    }
+    .ext-chip:hover { border-color: var(--accent); }
+    .ext-chip.configured { border-color: color-mix(in oklab, var(--accent) 65%, var(--border)); background: color-mix(in oklab, var(--accent) 18%, transparent); }
+    .rule-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .rule-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 7px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(128, 128, 128, 0.08);
+    }
+    .rule-ext {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: color-mix(in oklab, var(--accent) 22%, transparent);
+      flex-shrink: 0;
+    }
+    .rule-app {
+      flex: 1;
+      min-width: 0;
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rule-act {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: inherit;
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 11px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .rule-act:hover { border-color: var(--accent); }
+    .rule-del {
+      width: 22px;
+      height: 22px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: inherit;
+      opacity: 0.7;
+      font-size: 14px;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .rule-del:hover { opacity: 1; background: rgba(239, 68, 68, 0.22); color: #f87171; }
   </style>
 </head>
 <body>
@@ -474,6 +539,14 @@
       }
       c.modes = modes;
       state.config = c;
+    }
+
+    function formatAppLabel(raw) {
+      const cleaned = String(raw || '').trim().replace(/[\\/]+$/, '');
+      if (!cleaned) return '';
+      const segs = cleaned.split(/[\\/]/);
+      const base = segs[segs.length - 1] || cleaned;
+      return base.replace(/\.(?:app|exe)$/i, '');
     }
 
     function escapeHtml(raw) {
@@ -936,17 +1009,29 @@
         <div class="card">
           <h2>文件快捷操作</h2>
           <div class="row"><span>产物与侧栏快捷打开</span><label class="switch"><input type="checkbox" id="chk-file-actions" ${c.fileQuickActions !== false ? 'checked' : ''}/><span></span></label></div>
-          ${c.fileQuickActions !== false ? `
-          <div class="seg" style="margin-bottom:${c.fileOpenMode === 'custom' ? '0' : '0'}">
+          ${c.fileQuickActions !== false ? (() => {
+            const rules = c.fileOpenRules && typeof c.fileOpenRules === 'object' ? c.fileOpenRules : {};
+            const ruleEntries = Object.entries(rules);
+            const quickExts = ['.md', '.pdf', '.docx', '.xlsx', '.html', '.json'];
+            return `
+          <div class="seg" style="margin-bottom:0">
             <button data-file-open-mode="system" class="${c.fileOpenMode !== 'custom' ? 'active' : ''}">系统默认</button>
-            <button data-file-open-mode="custom" class="${c.fileOpenMode === 'custom' ? 'active' : ''}">指定程序</button>
+            <button data-file-open-mode="custom" class="${c.fileOpenMode === 'custom' ? 'active' : ''}">按格式指定</button>
           </div>
           ${c.fileOpenMode === 'custom' ? `
+          ${ruleEntries.length ? `<div class="rule-list">${ruleEntries.map(([ext, app]) => {
+            const safeExt = escapeHtml(ext);
+            const extLabel = ext === '*' ? '其他' : safeExt;
+            const appName = escapeHtml(formatAppLabel(app));
+            const safeApp = escapeHtml(app);
+            return `<div class="rule-item"><span class="rule-ext">${extLabel}</span><span class="rule-app" title="${safeApp}">${appName}</span><button type="button" class="rule-act" data-rule-pick="${safeExt}">更换</button><button type="button" class="rule-del" data-rule-del="${safeExt}" title="删除">×</button></div>`;
+          }).join('')}</div>` : ''}
+          <div class="ext-chips">${quickExts.map((ext) => `<button type="button" class="ext-chip ${rules[ext] ? 'configured' : ''}" data-quick-ext="${ext}">${ext}</button>`).join('')}</div>
           <div class="app-row">
-            <input type="text" class="app-input" id="inp-file-open-app" value="${escapeHtml(c.fileOpenApp || '')}" placeholder="程序名或路径" spellcheck="false"/>
+            <input type="text" class="app-input" id="inp-file-open-ext" placeholder="扩展名，如 md, pdf" spellcheck="false"/>
             <button type="button" class="btn" id="btn-pick-app">选择程序</button>
-          </div>` : ''}
-          ` : ''}
+          </div>` : ''}`;
+          })() : ''}
         </div>
 
         <div style="display:flex;justify-content:flex-end">
@@ -1067,21 +1152,19 @@
         update({ fileOpenMode: nextMode }, true);
         render();
       }));
-      const appInp = document.getElementById('inp-file-open-app');
-      const commitAppInput = () => {
-        if (!appInp) return;
-        update({ fileOpenMode: 'custom', fileOpenApp: appInp.value.trim() }, true);
-      };
-      appInp?.addEventListener('change', commitAppInput);
-      appInp?.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') commitAppInput();
-      });
-      document.getElementById('btn-pick-app')?.addEventListener('click', async () => {
+      const pickAppForExts = async (extInput) => {
+        const raw = String(extInput || '').trim();
+        if (!raw) {
+          state.error = '请先输入文件扩展名，如 md 或 pdf';
+          render();
+          document.getElementById('inp-file-open-ext')?.focus();
+          return;
+        }
         try {
           const data = await api('/api/pick-app', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: '{}',
+            body: JSON.stringify({ extInput: raw }),
           });
           if (!data.cancelled && data.config) {
             state.config = data.config;
@@ -1092,7 +1175,30 @@
           state.error = err.message || '选择程序失败';
           render();
         }
+      };
+      const extInp = document.getElementById('inp-file-open-ext');
+      document.querySelectorAll('[data-quick-ext]').forEach((b) => b.addEventListener('click', () => {
+        if (extInp) {
+          extInp.value = b.dataset.quickExt || '';
+          extInp.focus();
+        }
+      }));
+      extInp?.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') void pickAppForExts(extInp.value);
       });
+      document.getElementById('btn-pick-app')?.addEventListener('click', () => {
+        void pickAppForExts(extInp ? extInp.value : '');
+      });
+      document.querySelectorAll('[data-rule-pick]').forEach((b) => b.addEventListener('click', () => {
+        void pickAppForExts(b.dataset.rulePick || '');
+      }));
+      document.querySelectorAll('[data-rule-del]').forEach((b) => b.addEventListener('click', () => {
+        const ext = b.dataset.ruleDel || '';
+        const nextRules = { ...(state.config?.fileOpenRules || {}) };
+        delete nextRules[ext];
+        update({ fileOpenRules: nextRules }, true);
+        render();
+      }));
 
       document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
         const nextMode = b.dataset.mode;

@@ -190,20 +190,30 @@ function resolveLocalActionPath(rawInput) {
   return candidate;
 }
 
-function runSystemFileAction(action, targetPath) {
+function runSystemFileAction(action, targetPath, { openMode = 'system', openApp = '' } = {}) {
   return new Promise((resolve, reject) => {
     const isReveal = action === 'reveal';
+    const customApp = !isReveal && openMode === 'custom' ? String(openApp || '').trim().replace(/\/+$/, '') : '';
     let cmd = '';
     let args = [];
     let opts = { timeout: 15000 };
     if (process.platform === 'darwin') {
       cmd = 'open';
-      args = isReveal ? ['-R', targetPath] : [targetPath];
+      if (isReveal) {
+        args = ['-R', targetPath];
+      } else if (customApp) {
+        args = ['-a', customApp, targetPath];
+      } else {
+        args = [targetPath];
+      }
     } else if (process.platform === 'win32') {
       opts = { timeout: 15000, windowsHide: true };
       if (isReveal) {
         cmd = 'explorer.exe';
         args = [`/select,${targetPath}`];
+      } else if (customApp) {
+        cmd = customApp;
+        args = [targetPath];
       } else {
         cmd = 'cmd.exe';
         args = ['/c', 'start', '', targetPath];
@@ -216,9 +226,15 @@ function runSystemFileAction(action, targetPath) {
         } catch {
           openTarget = dirname(targetPath);
         }
+        cmd = 'xdg-open';
+        args = [openTarget];
+      } else if (customApp) {
+        cmd = customApp;
+        args = [targetPath];
+      } else {
+        cmd = 'xdg-open';
+        args = [openTarget];
       }
-      cmd = 'xdg-open';
-      args = [openTarget];
     }
     execFile(cmd, args, opts, (err) => {
       if (err) {
@@ -227,6 +243,47 @@ function runSystemFileAction(action, targetPath) {
       }
       resolve();
     });
+  });
+}
+
+function pickLocalAppFile() {
+  return new Promise((resolve) => {
+    if (process.platform === 'darwin') {
+      const script = [
+        'try',
+        'set f to choose file with prompt "选择打开程序" of type {"com.apple.application-bundle"} default location (POSIX file "/Applications")',
+        'POSIX path of f',
+        'on error',
+        '""',
+        'end try',
+      ].join('\n');
+      execFile('osascript', ['-e', script], { timeout: 60000 }, (err, stdout) => {
+        if (err) {
+          resolve('');
+          return;
+        }
+        resolve(String(stdout || '').trim().replace(/\/+$/, ''));
+      });
+      return;
+    }
+    if (process.platform === 'win32') {
+      const ps = [
+        'Add-Type -AssemblyName System.Windows.Forms;',
+        '$d = New-Object System.Windows.Forms.OpenFileDialog;',
+        '$d.Filter = "Applications|*.exe;*.cmd;*.bat;*.lnk|All Files|*.*";',
+        'if ($d.ShowDialog() -eq "OK") { Write-Output $d.FileName }',
+      ].join(' ');
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-STA', '-Command', ps],
+        { timeout: 60000, windowsHide: true },
+        (err, stdout) => {
+          resolve(err ? '' : String(stdout || '').trim());
+        }
+      );
+      return;
+    }
+    resolve('');
   });
 }
 
@@ -665,10 +722,32 @@ export async function startBridgeServer({
           sendJson(res, 404, { ok: false, error: '文件不存在' });
           return;
         }
-        await runSystemFileAction(action, resolved);
+        const cfg = loadConfig();
+        await runSystemFileAction(action, resolved, {
+          openMode: cfg.fileOpenMode,
+          openApp: cfg.fileOpenApp,
+        });
         sendJson(res, 200, { ok: true, action, path: resolved });
       } catch (err) {
         sendJson(res, err?.statusCode || 500, { ok: false, error: err?.message || '文件操作失败' });
+      }
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/pick-app') {
+      try {
+        const picked = await pickLocalAppFile();
+        if (!picked) {
+          sendJson(res, 200, { ok: true, cancelled: true, app: '' });
+          return;
+        }
+        const out = applyConfigPatch({ fileOpenMode: 'custom', fileOpenApp: picked });
+        if (typeof onConfigChanged === 'function') {
+          void onConfigChanged(out.config);
+        }
+        sendJson(res, 200, { ...out, cancelled: false, app: picked });
+      } catch (err) {
+        sendJson(res, err?.statusCode || 400, { ok: false, error: err?.message || '选择程序失败' });
       }
       return;
     }

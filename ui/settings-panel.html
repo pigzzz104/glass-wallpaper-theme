@@ -394,6 +394,20 @@
     .cdp-dot.warn { background: #fbbf24; }
     .cdp-msg { font-size: 12px; opacity: 0.86; }
     .cdp-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .app-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+    .app-input {
+      flex: 1;
+      min-width: 0;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(128, 128, 128, 0.1);
+      color: inherit;
+      font-size: 12px;
+      outline: none;
+    }
+    .app-input:focus { border-color: var(--accent); }
   </style>
 </head>
 <body>
@@ -922,6 +936,17 @@
         <div class="card">
           <h2>文件快捷操作</h2>
           <div class="row"><span>产物与侧栏快捷打开</span><label class="switch"><input type="checkbox" id="chk-file-actions" ${c.fileQuickActions !== false ? 'checked' : ''}/><span></span></label></div>
+          ${c.fileQuickActions !== false ? `
+          <div class="seg" style="margin-bottom:${c.fileOpenMode === 'custom' ? '0' : '0'}">
+            <button data-file-open-mode="system" class="${c.fileOpenMode !== 'custom' ? 'active' : ''}">系统默认</button>
+            <button data-file-open-mode="custom" class="${c.fileOpenMode === 'custom' ? 'active' : ''}">指定程序</button>
+          </div>
+          ${c.fileOpenMode === 'custom' ? `
+          <div class="app-row">
+            <input type="text" class="app-input" id="inp-file-open-app" value="${escapeHtml(c.fileOpenApp || '')}" placeholder="程序名或路径" spellcheck="false"/>
+            <button type="button" class="btn" id="btn-pick-app">选择程序</button>
+          </div>` : ''}
+          ` : ''}
         </div>
 
         <div style="display:flex;justify-content:flex-end">
@@ -1032,7 +1057,42 @@
       document.getElementById('chk-sb')?.addEventListener('change', (e) => update({ extendSidebar: e.target.checked }, true));
       document.getElementById('chk-ab')?.addEventListener('change', (e) => update({ assistantBubbleEnabled: e.target.checked }, true));
       document.getElementById('chk-ub')?.addEventListener('change', (e) => update({ syncUserBubble: e.target.checked }, true));
-      document.getElementById('chk-file-actions')?.addEventListener('change', (e) => update({ fileQuickActions: e.target.checked }, true));
+      document.getElementById('chk-file-actions')?.addEventListener('change', (e) => {
+        update({ fileQuickActions: e.target.checked }, true);
+        render();
+      });
+      document.querySelectorAll('[data-file-open-mode]').forEach((b) => b.addEventListener('click', () => {
+        const nextMode = b.dataset.fileOpenMode === 'custom' ? 'custom' : 'system';
+        if ((c.fileOpenMode === 'custom' ? 'custom' : 'system') === nextMode) return;
+        update({ fileOpenMode: nextMode }, true);
+        render();
+      }));
+      const appInp = document.getElementById('inp-file-open-app');
+      const commitAppInput = () => {
+        if (!appInp) return;
+        update({ fileOpenMode: 'custom', fileOpenApp: appInp.value.trim() }, true);
+      };
+      appInp?.addEventListener('change', commitAppInput);
+      appInp?.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') commitAppInput();
+      });
+      document.getElementById('btn-pick-app')?.addEventListener('click', async () => {
+        try {
+          const data = await api('/api/pick-app', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+          });
+          if (!data.cancelled && data.config) {
+            state.config = data.config;
+            state.error = '';
+            render();
+          }
+        } catch (err) {
+          state.error = err.message || '选择程序失败';
+          render();
+        }
+      });
 
       document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
         const nextMode = b.dataset.mode;

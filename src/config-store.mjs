@@ -161,6 +161,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   autoThemeColor: true,
   showTopbarButton: true,
   fileQuickActions: true,
+  fileOpenMode: 'system',
+  fileOpenApp: '',
   updatedAt: 0,
 });
 
@@ -340,6 +342,8 @@ export function normalizeConfig(raw) {
     autoThemeColor: src.autoThemeColor !== false,
     showTopbarButton: src.showTopbarButton !== false,
     fileQuickActions: src.fileQuickActions !== false,
+    fileOpenMode: src.fileOpenMode === 'custom' ? 'custom' : 'system',
+    fileOpenApp: String(src.fileOpenApp || '').trim().replace(/\/+$/, ''),
     updatedAt: Number(src.updatedAt || 0) || Date.now(),
   };
 }

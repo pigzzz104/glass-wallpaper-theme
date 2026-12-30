@@ -72,6 +72,26 @@ function pickLocalFile() {
   });
 }
 
+function pickLocalApp() {
+  return new Promise((resolve) => {
+    if (process.platform === 'darwin') {
+      const script = [
+        'try',
+        'set f to choose file with prompt "选择打开程序" of type {"com.apple.application-bundle"} default location (POSIX file "/Applications")',
+        'POSIX path of f',
+        'on error',
+        '""',
+        'end try',
+      ].join('\n');
+      execFile('osascript', ['-e', script], { timeout: 60000 }, (err, stdout) => {
+        resolve(err ? '' : String(stdout || '').trim().replace(/\/+$/, ''));
+      });
+      return;
+    }
+    resolve('');
+  });
+}
+
 app.page('/', async () => {
   const html = readFileSync(UI_PANEL_HTML, 'utf8')
     .replace('<!--__GWT_HEAD_EXTRA__-->', '<script src="/preload.js"></script>')
@@ -223,6 +243,23 @@ app.api(
       return jsonResp(applyPickedWallpaperPath(picked, { targetMode: data?.targetMode, skipThemeDiskWrite: true }));
     } catch (err) {
       return jsonResp({ ok: false, error: err?.message || '选择文件失败' }, err?.statusCode || 400);
+    }
+  },
+  'POST'
+);
+
+app.api(
+  '/api/pick-app',
+  async () => {
+    try {
+      const picked = await pickLocalApp();
+      if (!picked) {
+        return jsonResp({ ok: true, cancelled: true, app: '' });
+      }
+      const out = applyConfigPatch({ fileOpenMode: 'custom', fileOpenApp: picked }, { skipThemeDiskWrite: true });
+      return jsonResp({ ...out, cancelled: false, app: picked });
+    } catch (err) {
+      return jsonResp({ ok: false, error: err?.message || '选择程序失败' }, err?.statusCode || 400);
     }
   },
   'POST'

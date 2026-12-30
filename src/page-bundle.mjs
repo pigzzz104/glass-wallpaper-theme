@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.3.1';
+export const BUNDLE_VERSION = '2.3.2';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -923,9 +923,19 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"][data-agy-gwt-sideb
   background-color: color-mix(in oklab, var(--primary, #818cf8) 18%, transparent);
 }
 
-#agy-gwt-file-ctx-menu .agy-gwt-ctx-item svg {
+#agy-gwt-file-ctx-menu .agy-gwt-ctx-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  opacity: 0.86;
+}
+
+#agy-gwt-file-ctx-menu .agy-gwt-ctx-item svg {
+  display: block;
+  flex-shrink: 0;
+  opacity: 0.88;
 }
 
 #agy-gwt-file-ctx-menu .agy-gwt-ctx-sep {
@@ -1524,6 +1534,33 @@ input[type="range"] {
 }
 .cp-eye:hover,
 .panel.light .cp-eye:hover {
+  border-color: var(--primary, #818cf8);
+}
+.app-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.app-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.2);
+  color: inherit;
+  font-size: 12px;
+  outline: none;
+  box-sizing: border-box;
+}
+.panel.light .app-input {
+  border-color: rgba(15, 23, 42, 0.16);
+  background: rgba(255, 255, 255, 0.72);
+}
+.app-input:focus,
+.panel.light .app-input:focus {
   border-color: var(--primary, #818cf8);
 }
 `;
@@ -3498,6 +3535,24 @@ export function buildInjectionExpression(initialPayload) {
         '<div class="row"><span>产物与侧栏快捷打开</span><label class="switch"><input type="checkbox" id="gwt-file-actions"' +
         (cfg.fileQuickActions !== false ? ' checked' : '') +
         '><span></span></label></div>' +
+        (cfg.fileQuickActions !== false
+          ? '<div class="seg" style="margin-bottom:0">' +
+            '<button data-file-open-mode="system"' +
+            (cfg.fileOpenMode !== 'custom' ? ' class="active"' : '') +
+            '>系统默认</button>' +
+            '<button data-file-open-mode="custom"' +
+            (cfg.fileOpenMode === 'custom' ? ' class="active"' : '') +
+            '>指定程序</button>' +
+            '</div>' +
+            (cfg.fileOpenMode === 'custom'
+              ? '<div class="app-row">' +
+                '<input type="text" class="app-input" id="gwt-file-open-app" value="' +
+                escapeHtml(cfg.fileOpenApp || '') +
+                '" placeholder="程序名或路径" spellcheck="false"/>' +
+                '<button type="button" class="btn" id="gwt-pick-app" style="flex:0 0 auto">选择程序</button>' +
+                '</div>'
+              : '')
+          : '') +
         '</div>' +
         '<div class="footer"><button class="btn" id="gwt-reset" style="flex:0 0 auto">恢复默认</button></div>';
 
@@ -3523,6 +3578,42 @@ export function buildInjectionExpression(initialPayload) {
         commitPatch({ fileQuickActions: e.target.checked }, true);
         if (!e.target.checked) closeFileContextMenu();
         syncSidebarRevealButtons();
+        renderPanel();
+      });
+      panelShadow.querySelectorAll('[data-file-open-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextMode = btn.dataset.fileOpenMode === 'custom' ? 'custom' : 'system';
+          if ((cfg.fileOpenMode === 'custom' ? 'custom' : 'system') === nextMode) return;
+          commitPatch({ fileOpenMode: nextMode }, true);
+          renderPanel();
+        });
+      });
+      const openAppInp = $('#gwt-file-open-app');
+      const commitOpenAppInput = () => {
+        if (!openAppInp) return;
+        commitPatch({ fileOpenMode: 'custom', fileOpenApp: openAppInp.value.trim() }, true);
+      };
+      openAppInp?.addEventListener('change', commitOpenAppInput);
+      openAppInp?.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') commitOpenAppInput();
+      });
+      $('#gwt-pick-app')?.addEventListener('click', async () => {
+        try {
+          const res = await apiFetch('/api/pick-app', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+          });
+          if (!res.cancelled && res.config) {
+            state.config = res.config;
+            state.lastLocalCommitAt = Math.max(state.lastLocalCommitAt, Number(res.config.updatedAt || 0));
+            state.errorMsg = '';
+            renderPanel();
+          }
+        } catch (err) {
+          state.errorMsg = err?.message || '选择程序失败';
+          renderPanel();
+        }
       });
       $('#gwt-share-wp')?.addEventListener('change', (e) => {
         commitPatch({ shareWallpaperAcrossModes: e.target.checked }, true, editMode);
@@ -4005,9 +4096,26 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     const OPEN_DEFAULT_ICON_SVG =
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0"><path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>';
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0"><path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>';
     const COPY_PATH_ICON_SVG =
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+
+    function formatOpenAppName(raw) {
+      const cleaned = String(raw || '').trim().replace(/[\\\\/]+$/, '');
+      if (!cleaned) return '';
+      const segs = cleaned.split(/[\\\\/]/);
+      const base = segs[segs.length - 1] || cleaned;
+      return base.replace(/\\.(?:app|exe)$/i, '');
+    }
+
+    function getOpenActionLabel() {
+      const cfg = state.config || {};
+      if (cfg.fileOpenMode === 'custom') {
+        const appName = formatOpenAppName(cfg.fileOpenApp);
+        if (appName) return '用 ' + appName + ' 打开';
+      }
+      return '默认打开';
+    }
 
     let fileToastTimer = null;
     let sidePanelObserver = null;
@@ -4193,7 +4301,7 @@ export function buildInjectionExpression(initialPayload) {
         btn.type = 'button';
         btn.className = 'agy-gwt-ctx-item';
         btn.setAttribute('role', 'menuitem');
-        btn.innerHTML = iconSvg + '<span>' + escapeHtml(label) + '</span>';
+        btn.innerHTML = '<span class="agy-gwt-ctx-icon">' + iconSvg + '</span><span>' + escapeHtml(label) + '</span>';
         btn.addEventListener('click', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
@@ -4203,7 +4311,7 @@ export function buildInjectionExpression(initialPayload) {
         menu.appendChild(btn);
       };
 
-      addItem('默认打开', OPEN_DEFAULT_ICON_SVG, () => {
+      addItem(getOpenActionLabel(), OPEN_DEFAULT_ICON_SVG, () => {
         void triggerFileAction('open', filePath);
       });
       addItem(REVEAL_ACTION_LABEL, makeFinderIconSvg(15), () => {
@@ -4427,7 +4535,7 @@ export function buildInjectionExpression(initialPayload) {
           menu.appendChild(item);
         };
 
-        appendNativeStyledItem('open', '默认打开', OPEN_DEFAULT_ICON_SVG, 'open');
+        appendNativeStyledItem('open', getOpenActionLabel(), OPEN_DEFAULT_ICON_SVG, 'open');
         appendNativeStyledItem('reveal', REVEAL_MENU_LABEL, makeFinderIconSvg(16), 'reveal');
       }
     }

@@ -105,6 +105,7 @@ function printHelp() {
   bubble-radius <6..30>          设置磨砂气泡圆角像素
   auto-color <on|off>            开关根据壁纸自动取色生成深浅双套主题
   file-actions <on|off>          开关产物卡片与文件链接右键及侧栏访达打开
+  file-open <system|app <name>>  设置默认打开方式为系统默认或指定程序
   accent <auto|#rrggbb>          指定主题强调色或恢复自动取色
   sync-themes                    立即重新生成深浅双套原生主题文件
   launcher <status|install|relaunch|uninstall>  检查、生成或复用兼容调试启动器
@@ -267,6 +268,17 @@ async function main() {
   else if (cmd === 'bubble-radius') patch = { bubbleRadius: Number(args[1]) };
   else if (cmd === 'auto-color') patch = { autoThemeColor: parseBool(args[1]) };
   else if (cmd === 'file-actions') patch = { fileQuickActions: parseBool(args[1]) };
+  else if (cmd === 'file-open') {
+    const sub = args[1];
+    if (sub === 'system') patch = { fileOpenMode: 'system' };
+    else if (sub === 'app') {
+      const appSpec = args.slice(2).join(' ').trim();
+      if (!appSpec) throw new Error('请指定程序名称或路径');
+      patch = { fileOpenMode: 'custom', fileOpenApp: appSpec };
+    } else {
+      throw new Error('file-open 用法: system | app <程序名或路径>');
+    }
+  }
   else if (cmd === 'accent') {
     const val = String(args[1] || '').trim();
     if (!val || val === 'auto') patch = { accentOverride: '', autoThemeColor: true };

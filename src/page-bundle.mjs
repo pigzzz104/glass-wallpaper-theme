@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.4.3';
+export const BUNDLE_VERSION = '2.4.4';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -886,9 +886,10 @@ html[data-agy-gwt-active="1"] [data-main-content-body="true"][data-gwt-resizing=
   -webkit-backdrop-filter: none !important;
 }
 
-#agy-gwt-wallpaper-root[data-gwt-resizing="1"]:not([data-gwt-sb-preblur="1"]) .agy-gwt-sb-blur {
-  -webkit-mask-image: none !important;
-  mask-image: none !important;
+/* 内置浏览器为不透明原生视图，隐藏右侧栏磨砂层避免在浏览器左侧探出 72px 羽化区 */
+body[data-has-browser-hole="true"] #agy-gwt-wallpaper-root .agy-gwt-sb-right {
+  opacity: 0 !important;
+  visibility: hidden !important;
 }
 
 #agy-gwt-wallpaper-root[data-gwt-resizing="1"] .agy-gwt-motion-glow {

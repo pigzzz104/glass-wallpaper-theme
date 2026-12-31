@@ -2,6 +2,14 @@
 
 本文件记录 Glass Wallpaper Theme 的版本演进与关键变更。`v1.0.0` 至 `v2.0.12` 阶段为本地原地开发，在 `v2.0.12` 建立首个 Git 基线并按真实开发记录归档；自 `v2.1.0` 起按提交与标签完整追踪。
 
+## v2.4.2
+
+### 侧边栏原生动画流畅度与局部磨砂降级修复
+- 将分栏动画期间的 `data-gwt-resizing="1"` 标记从 `<html>` 下沉至 `[data-main-content-body="true"]` 与 `#agy-gwt-wallpaper-root` 局部节点，避免每次展开/收起侧边栏触发整页 53 KB CSS 全量重算。
+- 改为在局部节点直接覆写 `--gwt-lg-bubble-backdrop` 与 `--gwt-lg-sidebar-backdrop` CSS 变量，修复 `v2.4.1` 中降级规则优先级低于助手气泡 `:has(...)` 规则导致主区气泡实时 `backdrop-filter` 未真正暂停的问题。
+- 保持 Antigravity 原生 500ms 侧边栏展开/收起动画，监听左右分栏 `width` 的 `transitionend`（兜底 580ms）在动画彻底结束后再恢复磨砂，消除动画中段提前恢复引发的 GPU 重建掉帧；动态模式下动画期间同步暂停 `.agy-gwt-motion-glow` 与侧栏羽化 `mask-image`，静态模式保留预模糊位图。
+- 优化右侧栏背景层 `.agy-gwt-sb-right` 宽度分配：打开首帧按抽屉子元素实际宽度一次性分配、收起后回收至 `384px`（不再长期锁死 `1280px`），并延后点击文件卡片时的侧栏定位按钮同步以避免首帧抢占布局。
+
 ## v2.4.1
 
 ### 长对话右侧文件预览流畅度优化

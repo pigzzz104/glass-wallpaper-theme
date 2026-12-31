@@ -2,6 +2,14 @@
 
 本文件记录 Glass Wallpaper Theme 的版本演进与关键变更。`v1.0.0` 至 `v2.0.12` 阶段为本地原地开发，在 `v2.0.12` 建立首个 Git 基线并按真实开发记录归档；自 `v2.1.0` 起按提交与标签完整追踪。
 
+## v2.4.1
+
+### 长对话右侧文件预览流畅度优化
+- 过滤右侧边栏 `MutationObserver` 回调中的编辑器与正文滚动子树变更，避免 Monaco、Markdown 与 Diff 渲染期间持续触发全栏快捷按钮扫描，并让健康巡检复用同一调度器。
+- 为右侧标题栏解析增加 `WeakMap` 签名缓存，优先读取 `[data-uri]` 并在命中后提前终止 React Fiber 遍历。
+- 在点击主对话文件链接、产物卡片及分栏宽度变化期间通过 `data-agy-gwt-resizing` 临时暂停主区气泡与侧栏实时 `backdrop-filter`，稳定后自动恢复；补齐离屏气泡、产物卡片与状态条观察范围，并为离屏主区消息配合动态 `contain-intrinsic-block-size` 启用 `content-visibility: auto`。
+- 静态壁纸模式为左右侧栏生成低分辨率预模糊背景层并结合反向位移与羽化遮罩对齐底层壁纸，运行时关闭侧栏实时 `backdrop-filter` 与右栏 sticky 重复磨砂；同步补齐 HTTP 预设与自定义 SVG 壁纸的静态 WebP 光栅化。
+
 ## v2.4.0
 
 ### 产物卡片、文件链接右键菜单与侧栏目录定位

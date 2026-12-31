@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.4.0';
+export const BUNDLE_VERSION = '2.4.1';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -87,6 +87,49 @@ html:not([data-agy-gwt-sidebar="1"]) #agy-gwt-wallpaper-root .agy-gwt-sb-backdro
   position: absolute;
   inset: 0;
   pointer-events: none;
+  background-color: var(--gwt-sb-base);
+  overflow: hidden;
+}
+
+#agy-gwt-wallpaper-root .agy-gwt-sb-preblur,
+#agy-gwt-wallpaper-root .agy-gwt-sb-tint {
+  display: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
+#agy-gwt-wallpaper-root[data-gwt-sb-preblur="1"] .agy-gwt-sb-blur {
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+#agy-gwt-wallpaper-root[data-gwt-sb-preblur="1"] .agy-gwt-sb-preblur {
+  display: block;
+  width: var(--gwt-root-w, 100vw);
+  will-change: transform;
+}
+
+#agy-gwt-wallpaper-root[data-gwt-sb-preblur="1"] .agy-gwt-sb-left .agy-gwt-sb-preblur {
+  left: 0;
+}
+
+#agy-gwt-wallpaper-root[data-gwt-sb-preblur="1"] .agy-gwt-sb-right .agy-gwt-sb-preblur {
+  right: 0;
+}
+
+#agy-gwt-wallpaper-root .agy-gwt-sb-preblur-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: fill;
+}
+
+#agy-gwt-wallpaper-root[data-gwt-sb-preblur="1"] .agy-gwt-sb-tint {
+  display: block;
+  inset: 0;
   background-color: var(--gwt-sb-base);
 }
 
@@ -357,9 +400,9 @@ html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-side-panel-b
 }
 
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-side-panel-body="true"] .sticky.bg-background {
-  background-color: color-mix(in oklab, var(--sidebar, #181a23) var(--gwt-sidebar-tint-pct, 22%), transparent) !important;
-  backdrop-filter: var(--gwt-lg-sticky-backdrop, blur(10px)) !important;
-  -webkit-backdrop-filter: var(--gwt-lg-sticky-backdrop, blur(10px)) !important;
+  background-color: color-mix(in oklab, var(--sidebar, #181a23) clamp(62%, calc(var(--gwt-sidebar-tint-pct, 22%) + 40%), 88%), transparent) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] [data-testid="browser-omnibox-pill"] {
@@ -809,10 +852,34 @@ html[data-agy-gwt-active="1"][data-agy-gwt-sync-user-bubble="1"] .surface-compos
   -webkit-backdrop-filter: var(--gwt-lg-bubble-backdrop, blur(8px)) !important;
 }
 
-/* 离屏气泡释放 GPU backdrop-filter 合成层，长对话下保持恒定显存与高帧率 */
+/* 离屏气泡与状态条释放 GPU backdrop-filter 合成层，并跳过离屏消息布局重排 */
 html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-response"][data-gwt-offscreen="1"]:has(> :not(.sr-only):not(:empty)),
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="idle-status-text"][data-gwt-offscreen="1"],
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="agent-loading"][data-gwt-offscreen="1"],
+html[data-agy-gwt-active="1"][data-agy-gwt-assistant-bubble="1"] [data-testid="live-status-row"] > .bg-muted[data-gwt-offscreen="1"],
 html[data-agy-gwt-active="1"][data-agy-gwt-sync-user-bubble="1"] [data-testid="user-message-bubble"][data-gwt-offscreen="1"],
-html[data-agy-gwt-active="1"][data-agy-gwt-sync-user-bubble="1"] .agy-user-bubble[data-gwt-offscreen="1"] {
+html[data-agy-gwt-active="1"][data-agy-gwt-sync-user-bubble="1"] .agy-user-bubble[data-gwt-offscreen="1"],
+html[data-agy-gwt-active="1"][data-agy-gwt-has-wallpaper="1"] .artifact-card[data-gwt-offscreen="1"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-agy-gwt-active="1"] [data-main-content-body="true"] [data-testid="agent-response"][data-gwt-offscreen="1"],
+html[data-agy-gwt-active="1"] [data-main-content-body="true"] [data-testid="user-message-bubble"][data-gwt-offscreen="1"],
+html[data-agy-gwt-active="1"] [data-main-content-body="true"] .agy-user-bubble[data-gwt-offscreen="1"] {
+  content-visibility: auto;
+}
+
+/* 分栏展开或拖拽期间临时降级主区气泡与侧栏实时磨砂，稳定后恢复 */
+html[data-agy-gwt-active="1"][data-agy-gwt-resizing="1"] [data-main-content-body="true"] [data-testid="agent-response"],
+html[data-agy-gwt-active="1"][data-agy-gwt-resizing="1"] [data-main-content-body="true"] [data-testid="user-message-bubble"],
+html[data-agy-gwt-active="1"][data-agy-gwt-resizing="1"] [data-main-content-body="true"] .agy-user-bubble,
+html[data-agy-gwt-active="1"][data-agy-gwt-resizing="1"] [data-main-content-body="true"] .artifact-card,
+html[data-agy-gwt-active="1"][data-agy-gwt-resizing="1"] [data-main-content-body="true"] [data-testid="idle-status-text"],
+html[data-agy-gwt-active="1"][data-agy-gwt-resizing="1"] [data-main-content-body="true"] [data-testid="agent-loading"],
+html[data-agy-gwt-active="1"][data-agy-gwt-resizing="1"] [data-main-content-body="true"] [data-testid="live-status-row"] > .bg-muted,
+html[data-agy-gwt-active="1"][data-agy-gwt-resizing="1"] [data-main-content-body="true"] .surface-composer > .surface-composer-card,
+html[data-agy-gwt-active="1"][data-agy-gwt-resizing="1"] #agy-gwt-wallpaper-root .agy-gwt-sb-blur {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -1992,10 +2059,10 @@ export function buildInjectionExpression(initialPayload) {
     function ensureWallpaperRoot() {
       const host = document.querySelector('.agy-inset-shell') || document.body;
       let root = document.getElementById(WP_ROOT_ID);
-      if (!root && cachedWallpaperRoot && cachedWallpaperRoot.querySelector('.agy-gwt-media-wrap')) {
+      if (!root && cachedWallpaperRoot && cachedWallpaperRoot.querySelector('.agy-gwt-media-wrap') && cachedWallpaperRoot.querySelector('.agy-gwt-sb-preblur')) {
         root = cachedWallpaperRoot;
       }
-      if (root && !root.querySelector('.agy-gwt-media-wrap')) {
+      if (root && (!root.querySelector('.agy-gwt-media-wrap') || !root.querySelector('.agy-gwt-sb-preblur'))) {
         root.remove();
         root = null;
         cachedWallpaperRoot = null;
@@ -2017,6 +2084,17 @@ export function buildInjectionExpression(initialPayload) {
           sb.className = 'agy-gwt-sb-backdrop agy-gwt-sb-' + side;
           const blurEl = document.createElement('div');
           blurEl.className = 'agy-gwt-sb-blur';
+          const preblurEl = document.createElement('div');
+          preblurEl.className = 'agy-gwt-sb-preblur';
+          const preblurImg = document.createElement('img');
+          preblurImg.className = 'agy-gwt-sb-preblur-img';
+          preblurImg.alt = '';
+          preblurImg.decoding = 'async';
+          preblurEl.appendChild(preblurImg);
+          const tintEl = document.createElement('div');
+          tintEl.className = 'agy-gwt-sb-tint';
+          blurEl.appendChild(preblurEl);
+          blurEl.appendChild(tintEl);
           sb.appendChild(blurEl);
           root.appendChild(sb);
         }
@@ -2283,6 +2361,7 @@ export function buildInjectionExpression(initialPayload) {
 
       applyLiquidGlassTokens();
       applyAdaptivePaletteCss();
+      scheduleSidebarPreblurUpdate(null, 60);
     }
 
     function buildSeedsCssBlock(seeds) {
@@ -2588,7 +2667,243 @@ export function buildInjectionExpression(initialPayload) {
       }
     }
 
+    const preblurBlobCache = new Map();
+    let preblurTimer = null;
+    let activePreblurKey = '';
+
+    function clearSidebarPreblurCache() {
+      if (preblurTimer) {
+        clearTimeout(preblurTimer);
+        preblurTimer = null;
+      }
+      activePreblurKey = '';
+      for (const url of preblurBlobCache.values()) {
+        try { URL.revokeObjectURL(url); } catch {}
+      }
+      preblurBlobCache.clear();
+      const root = document.getElementById(WP_ROOT_ID);
+      if (root) {
+        root.removeAttribute('data-gwt-sb-preblur');
+        root.querySelectorAll('.agy-gwt-sb-preblur-img').forEach((img) => {
+          img.removeAttribute('src');
+        });
+      }
+    }
+
+    function disableSidebarPreblur() {
+      activePreblurKey = '';
+      const root = document.getElementById(WP_ROOT_ID);
+      if (root) root.removeAttribute('data-gwt-sb-preblur');
+    }
+
+    function applySidebarPreblurUrl(url, key) {
+      const root = document.getElementById(WP_ROOT_ID);
+      if (!root || !url) return;
+      const imgs = root.querySelectorAll('.agy-gwt-sb-preblur-img');
+      if (!imgs.length) return;
+      for (let i = 0; i < imgs.length; i++) {
+        if (imgs[i].getAttribute('src') !== url) {
+          imgs[i].src = url;
+        }
+      }
+      activePreblurKey = key;
+      if (root.getAttribute('data-gwt-sb-preblur') !== '1') {
+        root.setAttribute('data-gwt-sb-preblur', '1');
+      }
+    }
+
+    function buildSidebarPreblurKey(mediaKey, rootW, rootH, slot) {
+      const sbBlur = Number(slot.sidebarBlur ?? 6);
+      const satNorm = Math.max(0, Math.min(1, Number(slot.glassSaturation ?? 0.45)));
+      return [
+        mediaKey,
+        rootW + 'x' + rootH,
+        getEffectiveColorMode(),
+        sbBlur,
+        Math.round(satNorm * 100),
+        Math.round(Number(slot.wallpaperOpacity ?? 0.85) * 100),
+        Math.round(Number(slot.wallpaperDim ?? 0.14) * 100),
+        Number(slot.wallpaperBlur || 0),
+        slot.wallpaperFit || 'cover',
+        Math.round(Number(slot.wallpaperScale ?? 1) * 100),
+        Number(slot.wallpaperOffsetX || 0),
+        Number(slot.wallpaperOffsetY || 0),
+      ].join('|');
+    }
+
+    function generateSidebarPreblur(sourceImgEl) {
+      if (state.disposed) return;
+      const cfg = state.config || {};
+      const slot = getHostSlot();
+      const root = document.getElementById(WP_ROOT_ID);
+      if (!cfg.enabled || !root || slot.wallpaperMode === 'none' || slot.extendSidebar === false || slot.motionMode !== 'static' || state.isDragging) {
+        disableSidebarPreblur();
+        return;
+      }
+      const sbBlur = Number(slot.sidebarBlur ?? 6);
+      const satNorm = Math.max(0, Math.min(1, Number(slot.glassSaturation ?? 0.45)));
+      if (sbBlur <= 0 && satNorm <= 0) {
+        disableSidebarPreblur();
+        return;
+      }
+      const imgEl = sourceImgEl || root.querySelector('.agy-gwt-media-wrap img');
+      if (!imgEl || !imgEl.complete || imgEl.naturalWidth <= 0 || imgEl.naturalHeight <= 0) {
+        disableSidebarPreblur();
+        return;
+      }
+      const rootW = Math.max(1, Math.round(root.clientWidth || window.innerWidth || 1440));
+      const rootH = Math.max(1, Math.round(root.clientHeight || window.innerHeight || 900));
+      setHtmlVar('--gwt-root-w', rootW + 'px');
+      const mediaKey = imgEl.dataset.gwtMediaKey || state.lastMediaKey || '';
+      const cacheKey = buildSidebarPreblurKey(mediaKey, rootW, rootH, slot);
+      if (activePreblurKey === cacheKey && root.getAttribute('data-gwt-sb-preblur') === '1') {
+        return;
+      }
+      const cachedUrl = preblurBlobCache.get(cacheKey);
+      if (cachedUrl) {
+        applySidebarPreblurUrl(cachedUrl, cacheKey);
+        return;
+      }
+
+      try {
+        const scaleDown = Math.min(0.5, 960 / rootW, 600 / rootH);
+        const cw = Math.max(160, Math.round(rootW * scaleDown));
+        const ch = Math.max(100, Math.round(rootH * scaleDown));
+        const baseCanvas = document.createElement('canvas');
+        baseCanvas.width = cw;
+        baseCanvas.height = ch;
+        const bctx = baseCanvas.getContext('2d');
+        if (!bctx) return;
+
+        const backing = isLightEffective() ? '#f4f5f8' : '#14161f';
+        bctx.fillStyle = backing;
+        bctx.fillRect(0, 0, cw, ch);
+
+        const fit = slot.wallpaperFit || 'cover';
+        const nw = imgEl.naturalWidth;
+        const nh = imgEl.naturalHeight;
+        let dw = cw;
+        let dh = ch;
+        if (fit === 'cover') {
+          const s = Math.max(cw / nw, ch / nh);
+          dw = nw * s;
+          dh = nh * s;
+        } else if (fit === 'contain') {
+          const s = Math.min(cw / nw, ch / nh);
+          dw = nw * s;
+          dh = nh * s;
+        }
+        const wpBlur = Number(slot.wallpaperBlur || 0);
+        const userScale = Number(slot.wallpaperScale ?? 1);
+        const effScale = userScale * (wpBlur > 0 ? 1.05 : 1);
+        const ox = (Number(slot.wallpaperOffsetX || 0) / 100) * cw;
+        const oy = (Number(slot.wallpaperOffsetY || 0) / 100) * ch;
+
+        bctx.save();
+        bctx.globalAlpha = Math.max(0, Math.min(1, Number(slot.wallpaperOpacity ?? 0.85)));
+        if (wpBlur > 0) {
+          bctx.filter = 'blur(' + Math.max(0.5, wpBlur * scaleDown).toFixed(2) + 'px)';
+        }
+        bctx.translate(cw / 2 + ox, ch / 2 + oy);
+        bctx.scale(effScale, effScale);
+        bctx.drawImage(imgEl, -dw / 2, -dh / 2, dw, dh);
+        bctx.restore();
+
+        const dimAlpha = Math.max(0, Math.min(1, Number(slot.wallpaperDim ?? 0.14)));
+        if (dimAlpha > 0) {
+          bctx.fillStyle = 'rgba(10, 14, 24, ' + dimAlpha + ')';
+          bctx.fillRect(0, 0, cw, ch);
+        }
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = cw;
+        outCanvas.height = ch;
+        const octx = outCanvas.getContext('2d');
+        if (!octx) {
+          baseCanvas.width = 0;
+          baseCanvas.height = 0;
+          return;
+        }
+        const pad = Math.ceil(Math.max(4, sbBlur * scaleDown * 2.5));
+        const paddedCanvas = document.createElement('canvas');
+        paddedCanvas.width = cw + pad * 2;
+        paddedCanvas.height = ch + pad * 2;
+        const pctx = paddedCanvas.getContext('2d');
+        if (pctx) {
+          pctx.drawImage(baseCanvas, pad, pad);
+          pctx.drawImage(baseCanvas, 0, 0, 1, ch, 0, pad, pad, ch);
+          pctx.drawImage(baseCanvas, cw - 1, 0, 1, ch, cw + pad, pad, pad, ch);
+          pctx.drawImage(paddedCanvas, 0, pad, cw + pad * 2, 1, 0, 0, cw + pad * 2, pad);
+          pctx.drawImage(paddedCanvas, 0, ch + pad - 1, cw + pad * 2, 1, 0, ch + pad, cw + pad * 2, pad);
+        }
+
+        const satVal = (1 + satNorm * 0.55).toFixed(2);
+        const filters = [];
+        if (sbBlur > 0) filters.push('blur(' + Math.max(0.5, sbBlur * scaleDown).toFixed(2) + 'px)');
+        if (satNorm > 0) filters.push('saturate(' + satVal + ')');
+        octx.filter = filters.join(' ') || 'none';
+        if (pctx) {
+          octx.drawImage(paddedCanvas, -pad, -pad);
+        } else {
+          octx.drawImage(baseCanvas, 0, 0);
+        }
+
+        baseCanvas.width = 0;
+        baseCanvas.height = 0;
+        paddedCanvas.width = 0;
+        paddedCanvas.height = 0;
+
+        outCanvas.toBlob(
+          (blob) => {
+            outCanvas.width = 0;
+            outCanvas.height = 0;
+            if (!blob || state.disposed) return;
+            const curCfg = state.config || {};
+            const curSlot = getHostSlot();
+            if (
+              !curCfg.enabled ||
+              curSlot.wallpaperMode === 'none' ||
+              curSlot.extendSidebar === false ||
+              curSlot.motionMode !== 'static' ||
+              state.isDragging ||
+              (mediaKey && state.lastMediaKey && mediaKey !== state.lastMediaKey)
+            ) {
+              return;
+            }
+            const blobUrl = URL.createObjectURL(blob);
+            setBoundedCache(preblurBlobCache, cacheKey, blobUrl, 3, (evicted) => {
+              if (evicted && evicted !== blobUrl) {
+                try { URL.revokeObjectURL(evicted); } catch {}
+              }
+            });
+            applySidebarPreblurUrl(blobUrl, cacheKey);
+          },
+          'image/webp',
+          0.86
+        );
+      } catch {
+        disableSidebarPreblur();
+      }
+    }
+
+    function scheduleSidebarPreblurUpdate(sourceImgEl = null, delayMs = 40) {
+      if (state.disposed) return;
+      if (preblurTimer) {
+        clearTimeout(preblurTimer);
+        preblurTimer = null;
+      }
+      if (state.isDragging || getHostSlot().motionMode !== 'static') {
+        disableSidebarPreblur();
+        return;
+      }
+      preblurTimer = setTimeout(() => {
+        preblurTimer = null;
+        generateSidebarPreblur(sourceImgEl);
+      }, delayMs);
+    }
+
     function clearRasterBlobCache() {
+      clearSidebarPreblurCache();
       for (const url of rasterBlobCache.values()) {
         try { URL.revokeObjectURL(url); } catch {}
       }
@@ -2673,6 +2988,7 @@ export function buildInjectionExpression(initialPayload) {
               });
               state.rasterBlobUrl = nextUrl;
               liveWrap.replaceChildren(nextImg);
+              scheduleSidebarPreblurUpdate(nextImg, 16);
             };
             nextImg.addEventListener(
               'error',
@@ -2782,7 +3098,8 @@ export function buildInjectionExpression(initialPayload) {
         } else {
           wpQuery.k = contentKey;
         }
-        src = apiUrl('/api/wallpaper', wpQuery);
+        const cachedPresetRaster = slot.motionMode === 'static' ? rasterBlobCache.get(getRasterCacheKey(mediaKey)) : '';
+        src = cachedPresetRaster || apiUrl('/api/wallpaper', wpQuery);
       }
 
       setHtmlAttr('data-agy-gwt-has-wallpaper', '1');
@@ -2803,6 +3120,7 @@ export function buildInjectionExpression(initialPayload) {
       }
 
       if (mediaType === 'video') {
+        disableSidebarPreblur();
         const currentVideo = wrap.querySelector('video');
         const videoBaseKey = contentKey;
         if (currentVideo && currentVideo.dataset.gwtVideoKey === videoBaseKey) {
@@ -2906,10 +3224,12 @@ export function buildInjectionExpression(initialPayload) {
       img.crossOrigin = 'anonymous';
       const extractKey = 'img:' + contentKey;
       const expectedKey = mediaKey;
+      const isPresetSvg = slot.wallpaperMode === 'preset' && mediaType === 'image';
+      const isCustomSvg = slot.wallpaperMode === 'custom' && /\\.svg$/i.test(String(slot.customWallpaperPath || ''));
       const shouldRasterize =
         !cachedBlobHit &&
         slot.motionMode === 'static' &&
-        (mediaType === 'animated-image' || src.startsWith('data:image/svg+xml'));
+        (mediaType === 'animated-image' || src.startsWith('data:image/svg+xml') || isPresetSvg || isCustomSvg);
       const commitImageToWrap = () => {
         if (state.inFlightMediaKey === expectedKey) {
           state.inFlightMediaKey = '';
@@ -2929,6 +3249,10 @@ export function buildInjectionExpression(initialPayload) {
           const curSlot = getHostSlot();
           if (shouldRasterize && !state.disposed && curSlot.motionMode === 'static') {
             rasterizeStaticImageToBlobUrl(img, expectedKey);
+          } else if (!state.disposed && curSlot.motionMode === 'static') {
+            scheduleSidebarPreblurUpdate(img, 24);
+          } else {
+            disableSidebarPreblur();
           }
         };
         requestAnimationFrame(() => {
@@ -4179,10 +4503,23 @@ export function buildInjectionExpression(initialPayload) {
           const val = transform(raw);
           applySingleCssVar(key, val);
           persistSilentPatch({ [key]: val });
+          scheduleSidebarPreblurUpdate(null, 80);
         };
         inp.addEventListener('pointerdown', () => {
           if (activeSliderCleanup) activeSliderCleanup();
           state.isDragging = true;
+          if (
+            key === 'wallpaperOpacity' ||
+            key === 'wallpaperDim' ||
+            key === 'wallpaperBlur' ||
+            key === 'wallpaperScale' ||
+            key === 'wallpaperOffsetX' ||
+            key === 'wallpaperOffsetY' ||
+            key === 'sidebarBlur' ||
+            key === 'glassSaturation'
+          ) {
+            disableSidebarPreblur();
+          }
           activeSliderCleanup = removeGlobalListeners;
           window.addEventListener('pointerup', finishDrag);
           window.addEventListener('blur', finishDrag);
@@ -4653,61 +4990,104 @@ export function buildInjectionExpression(initialPayload) {
       return false;
     }
 
-    function inspectSidebarHeader(headerEl) {
+    let sidebarHeaderCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+    let pendingDirtyHeaders = new Set();
+    let pendingFullSidebarScan = false;
+    const SIDE_PANEL_IGNORED_SELECTOR =
+      '.file-viewer-root, .code-line, .monaco-editor, .xterm, [data-testid="autoscroll-viewport"], .ProseMirror, .markdown-body, .cm-editor, pre, code';
+
+    function isIgnoredSidePanelNode(node) {
+      const el = node && node.nodeType === 1 ? node : node && node.parentElement ? node.parentElement : null;
+      if (!el) return true;
+      return Boolean(el.closest && el.closest(SIDE_PANEL_IGNORED_SELECTOR));
+    }
+
+    function computeSidebarHeaderSig(titleEl, actionsEl, nativeBtns) {
+      let uriSig = '';
+      const uriNodes = titleEl.querySelectorAll('[data-uri]');
+      for (let i = 0; i < uriNodes.length; i++) {
+        uriSig += '|' + (uriNodes[i].getAttribute('data-uri') || '');
+      }
+      let btnSig = String(nativeBtns.length);
+      for (let i = 0; i < nativeBtns.length; i++) {
+        const b = nativeBtns[i];
+        btnSig += '|' + (b.getAttribute('data-testid') || '') + ':' + (b.getAttribute('aria-label') || '') + ':' + (b.getAttribute('title') || '');
+      }
+      return String(titleEl.textContent || '').trim().slice(0, 160) + '||' + uriSig + '||' + btnSig;
+    }
+
+    function inspectSidebarHeader(headerEl, { forceRefresh = false } = {}) {
       if (!headerEl || headerEl.children.length < 2) return null;
       const titleEl = headerEl.children[0];
       const actionsEl = headerEl.children[1];
+      const nativeBtns = actionsEl.querySelectorAll('button:not([' + REVEAL_BTN_ATTR + '="1"])');
+      const sig = computeSidebarHeaderSig(titleEl, actionsEl, nativeBtns);
+
+      if (!forceRefresh && sidebarHeaderCache) {
+        const cached = sidebarHeaderCache.get(headerEl);
+        if (cached && cached.sig === sig && cached.actionsEl === actionsEl) {
+          return cached;
+        }
+      }
+
       let hasNativeReveal = false;
       let filePath = '';
 
-      const nativeBtns = actionsEl.querySelectorAll('button:not([' + REVEAL_BTN_ATTR + '="1"])');
       for (let i = 0; i < nativeBtns.length; i++) {
         const b = nativeBtns[i];
         const label = String(b.getAttribute('aria-label') || '') + ' ' + String(b.getAttribute('title') || '');
         if (NATIVE_REVEAL_LABEL_RE.test(label)) {
           hasNativeReveal = true;
+          break;
         }
       }
 
-      const probeStart =
-        actionsEl.querySelector('[data-testid="more-actions-overflow"]') ||
-        actionsEl.querySelector('[data-testid="artifact-refresh"]') ||
-        actionsEl.querySelector('[data-testid="file-view-refresh"]') ||
-        nativeBtns[0] ||
-        actionsEl;
-      let cur = getReactFiber(probeStart);
-      for (let depth = 0; depth < 18 && cur; depth++, cur = cur.return) {
-        const mp = cur.memoizedProps;
-        if (!mp) continue;
-        if (!hasNativeReveal && (actionListHasNativeReveal(mp.overflowActions) || actionListHasNativeReveal(mp.mainActions))) {
-          hasNativeReveal = true;
-        }
-        if (!filePath) {
-          const found = findUriInProps(mp);
-          if (found) filePath = found;
+      const uriNodes = titleEl.querySelectorAll('[data-uri]');
+      if (uriNodes.length > 0) {
+        for (let i = uriNodes.length - 1; i >= 0 && !filePath; i--) {
+          filePath = extractLocalFileUri(uriNodes[i].getAttribute('data-uri') || '');
         }
       }
 
-      if (!filePath) {
-        const uriNodes = titleEl.querySelectorAll('[data-uri]');
-        if (uriNodes.length > 0) {
-          const lastUri = uriNodes[uriNodes.length - 1].getAttribute('data-uri') || '';
-          filePath = extractLocalFileUri(lastUri);
+      if (!hasNativeReveal || !filePath) {
+        const probeStart =
+          actionsEl.querySelector('[data-testid="more-actions-overflow"]') ||
+          actionsEl.querySelector('[data-testid="artifact-refresh"]') ||
+          actionsEl.querySelector('[data-testid="file-view-refresh"]') ||
+          nativeBtns[0] ||
+          actionsEl;
+        let cur = getReactFiber(probeStart);
+        for (let depth = 0; depth < 18 && cur; depth++, cur = cur.return) {
+          const mp = cur.memoizedProps;
+          if (!mp) continue;
+          if (!hasNativeReveal && (actionListHasNativeReveal(mp.overflowActions) || actionListHasNativeReveal(mp.mainActions))) {
+            hasNativeReveal = true;
+          }
+          if (!filePath) {
+            const found = findUriInProps(mp);
+            if (found) filePath = found;
+          }
+          if (hasNativeReveal && filePath) break;
         }
       }
 
       if (!filePath) {
         const titleNodes = titleEl.querySelectorAll('*');
-        for (let i = 0; i < Math.min(titleNodes.length, 10) && !filePath; i++) {
+        const maxScan = Math.min(titleNodes.length, 6);
+        for (let i = 0; i < maxScan && !filePath; i++) {
           let f = getReactFiber(titleNodes[i]);
-          for (let d = 0; d < 8 && f && !filePath; d++, f = f.return) {
+          for (let d = 0; d < 6 && f && !filePath; d++, f = f.return) {
             const found = findUriInProps(f.memoizedProps);
             if (found) filePath = found;
           }
         }
       }
 
-      return { actionsEl, hasNativeReveal, filePath };
+      const result = { sig, actionsEl, hasNativeReveal, filePath };
+      if (sidebarHeaderCache) {
+        sidebarHeaderCache.set(headerEl, result);
+      }
+      return result;
     }
 
     function removeAllSidebarRevealButtons() {
@@ -4821,10 +5201,54 @@ export function buildInjectionExpression(initialPayload) {
       bodyMenuObserver.observe(document.body, { childList: true });
     }
 
-    function syncSidebarRevealButtons() {
+    function syncSingleSidebarHeader(headerEl) {
+      if (!headerEl || !headerEl.isConnected) return;
+      const info = inspectSidebarHeader(headerEl);
+      if (!info || !info.actionsEl) return;
+      const existing = info.actionsEl.querySelector('[' + REVEAL_BTN_ATTR + '="1"]');
+      if (!info.filePath || info.hasNativeReveal) {
+        if (existing) existing.remove();
+        return;
+      }
+      let btn = existing;
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute(REVEAL_BTN_ATTR, '1');
+        btn.title = REVEAL_ACTION_LABEL;
+        btn.setAttribute('aria-label', REVEAL_ACTION_LABEL);
+        btn.innerHTML = makeFinderIconSvg(16);
+        btn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const p = btn.getAttribute('data-agy-gwt-path') || '';
+          if (p) void triggerFileAction('reveal', p);
+        });
+      }
+      if (btn.getAttribute('data-agy-gwt-path') !== info.filePath) {
+        btn.setAttribute('data-agy-gwt-path', info.filePath);
+      }
+      if (btn.parentElement !== info.actionsEl) {
+        const anchor =
+          info.actionsEl.querySelector('[data-testid="more-actions-overflow"]') ||
+          info.actionsEl.querySelector('[data-testid="sidebar-toggle"]') ||
+          info.actionsEl.firstElementChild;
+        if (anchor && anchor.parentElement === info.actionsEl) {
+          info.actionsEl.insertBefore(btn, anchor);
+        } else {
+          info.actionsEl.prepend(btn);
+        }
+      }
+    }
+
+    function syncSidebarRevealButtons(targetHeaders = null) {
       if (state.disposed) return;
       if (!isFileQuickActionsEnabled()) {
         removeAllSidebarRevealButtons();
+        return;
+      }
+      if (targetHeaders && targetHeaders.size > 0) {
+        targetHeaders.forEach((headerEl) => syncSingleSidebarHeader(headerEl));
         return;
       }
       const sideBody = document.querySelector('[data-side-panel-body="true"]');
@@ -4839,52 +5263,38 @@ export function buildInjectionExpression(initialPayload) {
           if (row && row.children.length >= 2) headerSet.add(row);
         });
 
-      headerSet.forEach((headerEl) => {
-        const info = inspectSidebarHeader(headerEl);
-        if (!info || !info.actionsEl) return;
-        const existing = info.actionsEl.querySelector('[' + REVEAL_BTN_ATTR + '="1"]');
-        if (!info.filePath || info.hasNativeReveal) {
-          if (existing) existing.remove();
-          return;
-        }
-        let btn = existing;
-        if (!btn) {
-          btn = document.createElement('button');
-          btn.type = 'button';
-          btn.setAttribute(REVEAL_BTN_ATTR, '1');
-          btn.title = REVEAL_ACTION_LABEL;
-          btn.setAttribute('aria-label', REVEAL_ACTION_LABEL);
-          btn.innerHTML = makeFinderIconSvg(16);
-          btn.addEventListener('click', (ev) => {
-            ev.preventDefault();
-            ev.stopPropagation();
-            const p = btn.getAttribute('data-agy-gwt-path') || '';
-            if (p) void triggerFileAction('reveal', p);
-          });
-        }
-        if (btn.getAttribute('data-agy-gwt-path') !== info.filePath) {
-          btn.setAttribute('data-agy-gwt-path', info.filePath);
-        }
-        const anchor =
-          info.actionsEl.querySelector('[data-testid="more-actions-overflow"]') ||
-          info.actionsEl.querySelector('[data-testid="sidebar-toggle"]') ||
-          info.actionsEl.firstElementChild;
-        if (btn.parentElement !== info.actionsEl) {
-          if (anchor && anchor.parentElement === info.actionsEl) {
-            info.actionsEl.insertBefore(btn, anchor);
-          } else {
-            info.actionsEl.prepend(btn);
-          }
-        }
+      headerSet.forEach((headerEl) => syncSingleSidebarHeader(headerEl));
+    }
+
+    function scheduleSidebarRevealSync(dirtyHeader = null, { full = false } = {}) {
+      if (state.disposed) return;
+      if (full || !dirtyHeader) {
+        pendingFullSidebarScan = true;
+      } else {
+        pendingDirtyHeaders.add(dirtyHeader);
+      }
+      if (sidebarRevealRaf) return;
+      sidebarRevealRaf = requestAnimationFrame(() => {
+        sidebarRevealRaf = 0;
+        const doFull = pendingFullSidebarScan;
+        const headers = pendingDirtyHeaders;
+        pendingFullSidebarScan = false;
+        pendingDirtyHeaders = new Set();
+        syncSidebarRevealButtons(doFull ? null : headers);
       });
     }
 
-    function scheduleSidebarRevealSync() {
-      if (state.disposed || sidebarRevealRaf) return;
-      sidebarRevealRaf = requestAnimationFrame(() => {
-        sidebarRevealRaf = 0;
-        syncSidebarRevealButtons();
-      });
+    function resolveCandidateHeaderFromNode(node) {
+      const el = node && node.nodeType === 1 ? node : node && node.parentElement ? node.parentElement : null;
+      if (!el || isIgnoredSidePanelNode(el)) return null;
+      const fileRow = el.closest && el.closest('.group\\\\/file-row');
+      if (fileRow) return fileRow;
+      const actionBtn = el.closest && el.closest('[data-testid="more-actions-overflow"], [data-testid="artifact-refresh"], [data-testid="file-view-refresh"]');
+      if (actionBtn && actionBtn.parentElement && actionBtn.parentElement.parentElement) {
+        const row = actionBtn.parentElement.parentElement;
+        if (row.children.length >= 2) return row;
+      }
+      return null;
     }
 
     function ensureSidePanelObserver() {
@@ -4896,9 +5306,60 @@ export function buildInjectionExpression(initialPayload) {
       }
       observedSidePanelEl = sideBody || null;
       if (!sideBody) return;
-      sidePanelObserver = new MutationObserver(() => {
-        if (!state.disposed && isFileQuickActionsEnabled()) {
-          scheduleSidebarRevealSync();
+      sidePanelObserver = new MutationObserver((records) => {
+        if (state.disposed || !isFileQuickActionsEnabled()) return;
+        let needsFull = false;
+        const dirty = [];
+        for (let i = 0; i < records.length; i++) {
+          const rec = records[i];
+          const target = rec.target;
+          if (!target || isIgnoredSidePanelNode(target)) continue;
+          if (target.nodeType === 1 && target.getAttribute && target.getAttribute(REVEAL_BTN_ATTR) === '1') {
+            continue;
+          }
+          if (rec.type === 'attributes') {
+            const h = resolveCandidateHeaderFromNode(target);
+            if (h) dirty.push(h);
+            else if (target === sideBody || target.parentElement === sideBody) needsFull = true;
+            continue;
+          }
+          if (rec.type === 'childList') {
+            const directHeader = resolveCandidateHeaderFromNode(target);
+            if (directHeader) {
+              dirty.push(directHeader);
+              continue;
+            }
+            let sawRelevant = false;
+            const lists = [rec.addedNodes, rec.removedNodes];
+            for (let li = 0; li < lists.length; li++) {
+              const nl = lists[li];
+              for (let ni = 0; ni < nl.length; ni++) {
+                const n = nl[ni];
+                if (!n || n.nodeType !== 1) continue;
+                if (n.getAttribute && n.getAttribute(REVEAL_BTN_ATTR) === '1') continue;
+                if (isIgnoredSidePanelNode(n)) continue;
+                sawRelevant = true;
+                if (n.matches && n.matches('.group\\\\/file-row')) {
+                  dirty.push(n);
+                } else if (
+                  n.querySelector &&
+                  n.querySelector('.group\\\\/file-row, [data-testid="more-actions-overflow"], [data-testid="artifact-refresh"], [data-testid="file-view-refresh"]')
+                ) {
+                  needsFull = true;
+                }
+              }
+            }
+            if (sawRelevant && (target === sideBody || target.parentElement === sideBody)) {
+              needsFull = true;
+            }
+          }
+        }
+        if (needsFull) {
+          scheduleSidebarRevealSync(null, { full: true });
+        } else if (dirty.length > 0) {
+          for (let i = 0; i < dirty.length; i++) {
+            scheduleSidebarRevealSync(dirty[i]);
+          }
         }
       });
       sidePanelObserver.observe(sideBody, {
@@ -4911,10 +5372,24 @@ export function buildInjectionExpression(initialPayload) {
 
     function onDocumentClick(ev) {
       const target = ev.target;
-      if (target && target.closest && target.closest('[data-testid="more-actions-overflow"]')) {
-        if (isFileQuickActionsEnabled()) {
-          scheduleOverflowMenuSync();
-          setTimeout(syncOverflowMenus, 60);
+      if (target && target.closest) {
+        if (target.closest('[data-testid="more-actions-overflow"]')) {
+          if (isFileQuickActionsEnabled()) {
+            scheduleOverflowMenuSync();
+            setTimeout(syncOverflowMenus, 60);
+          }
+        } else if (
+          state.config?.enabled &&
+          target.closest('[data-main-content-body="true"]') &&
+          target.closest('[data-uri], a[href^="file:"], button.inline-pill, [data-testid="artifact-card"], .artifact-card')
+        ) {
+          enterSidebarResizeGrace(320);
+          requestAnimationFrame(() => {
+            if (state.disposed) return;
+            syncSidebarBackdropMetrics();
+            ensureSidePanelObserver();
+            scheduleSidebarRevealSync(null, { full: true });
+          });
         }
       }
       const ctxMenu = document.getElementById(FILE_CTX_MENU_ID);
@@ -4943,12 +5418,40 @@ export function buildInjectionExpression(initialPayload) {
       }
     }
 
+    const BUBBLE_OBSERVE_SELECTOR = [
+      '[data-main-content-body="true"] [data-testid="agent-response"]',
+      '[data-main-content-body="true"] [data-testid="user-message-bubble"]',
+      '[data-main-content-body="true"] .agy-user-bubble',
+      '[data-main-content-body="true"] .artifact-card',
+      '[data-main-content-body="true"] [data-testid="idle-status-text"]',
+      '[data-main-content-body="true"] [data-testid="agent-loading"]',
+      '[data-main-content-body="true"] [data-testid="live-status-row"] > .bg-muted',
+    ].join(', ');
+
     let bubbleViewportObserver = null;
+    let bubbleObserverRootEl = null;
     let observedBubbles = typeof WeakSet === 'function' ? new WeakSet() : null;
     let lastBubbleScanAt = 0;
 
+    function supportsContentVisibilitySkip(el) {
+      if (!el || !el.getAttribute) return false;
+      const tid = el.getAttribute('data-testid');
+      if (tid === 'agent-response' || tid === 'user-message-bubble') return true;
+      return Boolean(el.classList && el.classList.contains('agy-user-bubble'));
+    }
+
     function ensureBubbleViewportObserver() {
-      if (bubbleViewportObserver || typeof IntersectionObserver !== 'function') return bubbleViewportObserver;
+      if (typeof IntersectionObserver !== 'function') return null;
+      const viewportEl = document.querySelector('[data-main-content-body="true"] [data-testid="autoscroll-viewport"]') || null;
+      if (bubbleViewportObserver && bubbleObserverRootEl === viewportEl) {
+        return bubbleViewportObserver;
+      }
+      if (bubbleViewportObserver) {
+        try { bubbleViewportObserver.disconnect(); } catch {}
+        bubbleViewportObserver = null;
+      }
+      bubbleObserverRootEl = viewportEl;
+      observedBubbles = typeof WeakSet === 'function' ? new WeakSet() : null;
       bubbleViewportObserver = new IntersectionObserver(
         (entries) => {
           if (state.disposed) return;
@@ -4959,12 +5462,23 @@ export function buildInjectionExpression(initialPayload) {
               if (el.hasAttribute('data-gwt-offscreen')) {
                 el.removeAttribute('data-gwt-offscreen');
               }
-            } else if (el.getAttribute('data-gwt-offscreen') !== '1') {
-              el.setAttribute('data-gwt-offscreen', '1');
+              if (el.style && el.style.containIntrinsicBlockSize) {
+                el.style.containIntrinsicBlockSize = '';
+              }
+            } else {
+              if (supportsContentVisibilitySkip(el) && entry.boundingClientRect && entry.boundingClientRect.height > 0) {
+                const h = Math.max(48, Math.round(entry.boundingClientRect.height)) + 'px';
+                if (el.style.containIntrinsicBlockSize !== h) {
+                  el.style.containIntrinsicBlockSize = h;
+                }
+              }
+              if (el.getAttribute('data-gwt-offscreen') !== '1') {
+                el.setAttribute('data-gwt-offscreen', '1');
+              }
             }
           }
         },
-        { rootMargin: '360px 0px' }
+        { root: viewportEl, rootMargin: '280px 0px' }
       );
       return bubbleViewportObserver;
     }
@@ -4976,7 +5490,7 @@ export function buildInjectionExpression(initialPayload) {
       lastBubbleScanAt = now;
       const io = ensureBubbleViewportObserver();
       if (!io || !observedBubbles) return;
-      const nodes = document.querySelectorAll('[data-main-content-body="true"] [data-testid="agent-response"], [data-main-content-body="true"] [data-testid="user-message-bubble"]');
+      const nodes = document.querySelectorAll(BUBBLE_OBSERVE_SELECTOR);
       for (const el of nodes) {
         if (!observedBubbles.has(el)) {
           observedBubbles.add(el);
@@ -5140,7 +5654,7 @@ export function buildInjectionExpression(initialPayload) {
         syncRouteState();
         syncSidebarBackdropMetrics();
         ensureSidePanelObserver();
-        syncSidebarRevealButtons();
+        scheduleSidebarRevealSync(null, { full: true });
         observeConversationBubbles(false);
         const hostSlot = getHostSlot();
         const shell = document.querySelector('.agy-inset-shell');
@@ -5176,22 +5690,44 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     let sidebarResizeObserver = null;
+    let auxSplitObserver = null;
+    let observedAuxSplitEl = null;
+    let sidebarResizeIdleTimer = null;
+    let windowResizePreblurTimer = null;
     let leftPaneEl = null;
     let rightPaneEl = null;
     let leftLayerEl = null;
     let rightLayerEl = null;
+    let leftPreblurEl = null;
+    let rightPreblurEl = null;
     let leftPanelW = 384;
     let rightPanelW = 384;
     let lastLeftSbW = -1;
     let lastRightSbW = -1;
     const SB_FEATHER_PX = 72;
 
-    function applySidebarTransform(side, rawWidth) {
+    function enterSidebarResizeGrace(durationMs = 260) {
+      if (state.disposed || !state.config?.enabled) return;
+      setHtmlAttr('data-agy-gwt-resizing', '1');
+      if (sidebarResizeIdleTimer) {
+        clearTimeout(sidebarResizeIdleTimer);
+      }
+      sidebarResizeIdleTimer = setTimeout(() => {
+        sidebarResizeIdleTimer = null;
+        removeHtmlAttr('data-agy-gwt-resizing');
+      }, durationMs);
+    }
+
+    function applySidebarTransform(side, rawWidth, { fromObserver = false } = {}) {
       const layer = side === 'left' ? leftLayerEl : rightLayerEl;
       if (!layer || !layer.isConnected) return;
       const w = Math.max(0, Math.round(Number(rawWidth) || 0));
       if (side === 'left') {
-        if (w === lastLeftSbW) return;
+        const prevW = lastLeftSbW;
+        if (w === prevW) return;
+        if (fromObserver && prevW >= 0 && Math.abs(w - prevW) >= 2) {
+          enterSidebarResizeGrace(260);
+        }
         lastLeftSbW = w;
         if (w <= 2) {
           if (leftPanelW > 384) {
@@ -5201,22 +5737,30 @@ export function buildInjectionExpression(initialPayload) {
           layer.style.visibility = 'hidden';
           layer.style.opacity = '';
           layer.style.transform = 'translate3d(' + (-leftPanelW) + 'px, 0, 0)';
+          if (leftPreblurEl) leftPreblurEl.style.transform = 'translate3d(' + leftPanelW + 'px, 0, 0)';
           return;
         }
         if (w + SB_FEATHER_PX > leftPanelW) {
           leftPanelW = Math.ceil((w + SB_FEATHER_PX + 64) / 64) * 64;
           layer.style.width = leftPanelW + 'px';
         }
+        const dx = w + SB_FEATHER_PX - leftPanelW;
         layer.style.visibility = 'visible';
         layer.style.opacity = w < 44 ? String(Math.round((w / 44) * 1000) / 1000) : '';
-        layer.style.transform = 'translate3d(' + (w + SB_FEATHER_PX - leftPanelW) + 'px, 0, 0)';
+        layer.style.transform = 'translate3d(' + dx + 'px, 0, 0)';
+        if (leftPreblurEl) leftPreblurEl.style.transform = 'translate3d(' + (-dx) + 'px, 0, 0)';
       } else {
-        if (w === lastRightSbW) return;
+        const prevW = lastRightSbW;
+        if (w === prevW) return;
+        if (fromObserver && prevW >= 0 && Math.abs(w - prevW) >= 2) {
+          enterSidebarResizeGrace(260);
+        }
         lastRightSbW = w;
         if (w <= 2) {
           layer.style.visibility = 'hidden';
           layer.style.opacity = '';
           layer.style.transform = 'translate3d(' + rightPanelW + 'px, 0, 0)';
+          if (rightPreblurEl) rightPreblurEl.style.transform = 'translate3d(' + (-rightPanelW) + 'px, 0, 0)';
           return;
         }
         if (w + SB_FEATHER_PX > rightPanelW) {
@@ -5224,16 +5768,41 @@ export function buildInjectionExpression(initialPayload) {
           rightPanelW = Math.ceil((Math.max(w, minPreferred) + SB_FEATHER_PX + 64) / 64) * 64;
           layer.style.width = rightPanelW + 'px';
         }
+        const dx = rightPanelW - w - SB_FEATHER_PX;
         layer.style.visibility = 'visible';
         layer.style.opacity = w < 44 ? String(Math.round((w / 44) * 1000) / 1000) : '';
-        layer.style.transform = 'translate3d(' + (rightPanelW - w - SB_FEATHER_PX) + 'px, 0, 0)';
+        layer.style.transform = 'translate3d(' + dx + 'px, 0, 0)';
+        if (rightPreblurEl) rightPreblurEl.style.transform = 'translate3d(' + (-dx) + 'px, 0, 0)';
       }
+    }
+
+    function ensureAuxSplitObserver(auxSplit) {
+      if (state.disposed || typeof MutationObserver !== 'function') return;
+      if (auxSplit === observedAuxSplitEl) return;
+      if (auxSplitObserver) {
+        try { auxSplitObserver.disconnect(); } catch {}
+        auxSplitObserver = null;
+      }
+      observedAuxSplitEl = auxSplit || null;
+      if (!auxSplit) return;
+      auxSplitObserver = new MutationObserver(() => {
+        if (state.disposed) return;
+        enterSidebarResizeGrace(220);
+        requestAnimationFrame(() => {
+          if (state.disposed) return;
+          syncSidebarBackdropMetrics();
+          ensureSidePanelObserver();
+          scheduleSidebarRevealSync(null, { full: true });
+        });
+      });
+      auxSplitObserver.observe(auxSplit, { childList: true });
     }
 
     function resolveSidebarPaneElements() {
       const leftSplit = document.querySelector('[data-testid="sidebar-split"]');
       const nextLeft = leftSplit && leftSplit.firstElementChild ? leftSplit.firstElementChild : null;
       const auxSplit = document.querySelector('[data-testid="aux-pane-split"]');
+      ensureAuxSplitObserver(auxSplit);
       const nextRight =
         auxSplit && auxSplit.lastElementChild && auxSplit.lastElementChild.querySelector('[data-side-panel-body="true"], [data-side-panel-strip]')
           ? auxSplit.lastElementChild
@@ -5244,6 +5813,8 @@ export function buildInjectionExpression(initialPayload) {
     function syncSidebarBackdropMetrics({ forceMeasure = false } = {}) {
       const root = document.getElementById(WP_ROOT_ID);
       if (!root) return;
+      const rootW = Math.max(1, Math.round(root.clientWidth || window.innerWidth || 1440));
+      setHtmlVar('--gwt-root-w', rootW + 'px');
       const nextLeftLayer = root.querySelector('.agy-gwt-sb-left');
       const nextRightLayer = root.querySelector('.agy-gwt-sb-right');
       if (!nextLeftLayer || !nextRightLayer) return;
@@ -5251,12 +5822,14 @@ export function buildInjectionExpression(initialPayload) {
       let rightChanged = false;
       if (nextLeftLayer !== leftLayerEl) {
         leftLayerEl = nextLeftLayer;
+        leftPreblurEl = nextLeftLayer.querySelector('.agy-gwt-sb-preblur');
         lastLeftSbW = -1;
         leftPanelW = 384;
         leftChanged = true;
       }
       if (nextRightLayer !== rightLayerEl) {
         rightLayerEl = nextRightLayer;
+        rightPreblurEl = nextRightLayer.querySelector('.agy-gwt-sb-preblur');
         lastRightSbW = -1;
         rightPanelW = 384;
         rightChanged = true;
@@ -5271,9 +5844,9 @@ export function buildInjectionExpression(initialPayload) {
               const target = entry.target;
               const width = entry.contentRect ? entry.contentRect.width : 0;
               if (target === leftPaneEl) {
-                applySidebarTransform('left', width);
+                applySidebarTransform('left', width, { fromObserver: true });
               } else if (target === rightPaneEl) {
-                applySidebarTransform('right', width);
+                applySidebarTransform('right', width, { fromObserver: true });
               }
             }
             if (document.body && document.body.getAttribute('data-has-browser-hole') === 'true') {
@@ -5362,8 +5935,14 @@ export function buildInjectionExpression(initialPayload) {
     }
 
     function onWindowResize() {
+      enterSidebarResizeGrace(180);
       syncSidebarBackdropMetrics({ forceMeasure: true });
       syncBrowserHoleClip();
+      if (windowResizePreblurTimer) clearTimeout(windowResizePreblurTimer);
+      windowResizePreblurTimer = setTimeout(() => {
+        windowResizePreblurTimer = null;
+        scheduleSidebarPreblurUpdate(null, 20);
+      }, 220);
       if (!state.panelOpen) return;
       positionPanelHost(document.getElementById(PANEL_HOST_ID));
     }
@@ -5540,11 +6119,27 @@ export function buildInjectionExpression(initialPayload) {
           try { sidebarResizeObserver.disconnect(); } catch {}
           sidebarResizeObserver = null;
         }
+        if (auxSplitObserver) {
+          try { auxSplitObserver.disconnect(); } catch {}
+          auxSplitObserver = null;
+        }
+        observedAuxSplitEl = null;
+        if (sidebarResizeIdleTimer) {
+          clearTimeout(sidebarResizeIdleTimer);
+          sidebarResizeIdleTimer = null;
+        }
+        if (windowResizePreblurTimer) {
+          clearTimeout(windowResizePreblurTimer);
+          windowResizePreblurTimer = null;
+        }
         if (sidePanelObserver) {
           try { sidePanelObserver.disconnect(); } catch {}
           sidePanelObserver = null;
         }
         observedSidePanelEl = null;
+        sidebarHeaderCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+        pendingDirtyHeaders = new Set();
+        pendingFullSidebarScan = false;
         if (bodyMenuObserver) {
           try { bodyMenuObserver.disconnect(); } catch {}
           bodyMenuObserver = null;
@@ -5567,12 +6162,20 @@ export function buildInjectionExpression(initialPayload) {
           try { bubbleViewportObserver.disconnect(); } catch {}
           bubbleViewportObserver = null;
         }
+        bubbleObserverRootEl = null;
         observedBubbles = typeof WeakSet === 'function' ? new WeakSet() : null;
-        document.querySelectorAll('[data-gwt-offscreen]').forEach((el) => el.removeAttribute('data-gwt-offscreen'));
+        document.querySelectorAll('[data-gwt-offscreen]').forEach((el) => {
+          el.removeAttribute('data-gwt-offscreen');
+          if (el.style && el.style.containIntrinsicBlockSize) {
+            el.style.containIntrinsicBlockSize = '';
+          }
+        });
         leftPaneEl = null;
         rightPaneEl = null;
         leftLayerEl = null;
         rightLayerEl = null;
+        leftPreblurEl = null;
+        rightPreblurEl = null;
         clearRasterBlobCache();
         if (patchDebounce) {
           clearTimeout(patchDebounce);
@@ -5625,7 +6228,9 @@ export function buildInjectionExpression(initialPayload) {
         html.removeAttribute('data-agy-gwt-sidebar');
         html.removeAttribute('data-agy-gwt-assistant-bubble');
         html.removeAttribute('data-agy-gwt-sync-user-bubble');
+        html.removeAttribute('data-agy-gwt-resizing');
         for (const prop of [
+          '--gwt-root-w',
           '--gwt-wp-opacity',
           '--gwt-wp-blur',
           '--gwt-wp-filter',

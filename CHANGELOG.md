@@ -2,6 +2,13 @@
 
 本文件记录 Glass Wallpaper Theme 的版本演进与关键变更。`v1.0.0` 至 `v2.0.12` 阶段为本地原地开发，在 `v2.0.12` 建立首个 Git 基线并按真实开发记录归档；自 `v2.1.0` 起按提交与标签完整追踪。
 
+## v2.4.3
+
+### 右侧边栏 GPU 抽屉滑入与平滑收起优化
+- 仅在右侧边栏打开阶段将 `[data-testid="aux-pane-split"]` 右栏 `transition-duration` 置为 `1ms` 以避免流式输出与文件预览挂载期间触发 500ms 逐帧主区挤压及 TanStack Virtual 反复重排，并同步驱动抽屉内容与 `.agy-gwt-sb-right` 磨砂背景层执行 `380ms` 完整宽度（`100% → 0%`）GPU 合成层滑入动画（静态预模糊位图同步反向平移对齐底图，内置浏览器挖洞自动跳过 `transform`）。
+- 关闭右侧边栏时保留 `420ms` 平滑宽度与 `visibility step-end` 收起过渡，使文件预览内容与磨砂背景层自然滑回右侧边缘，收起后回收 `.agy-gwt-sb-right` 宽度至 `384px`；分隔条拖拽调宽保持 1:1 零延迟跟随。
+- 优化 `syncSidebarBackdropMetrics`：常规同步不再强制读取 `root.clientWidth` 并缓存 `lastRootW`，避免流式输出期间触发同步样式重算及无意义 `<html>` 内联样式变更。
+
 ## v2.4.2
 
 ### 侧边栏原生动画流畅度与局部磨砂降级修复

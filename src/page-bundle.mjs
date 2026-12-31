@@ -1,4 +1,4 @@
-export const BUNDLE_VERSION = '2.4.2';
+export const BUNDLE_VERSION = '2.4.3';
 
 const THEME_CSS = `
 /* Glass Wallpaper Theme 核心样式 */
@@ -893,6 +893,30 @@ html[data-agy-gwt-active="1"] [data-main-content-body="true"][data-gwt-resizing=
 
 #agy-gwt-wallpaper-root[data-gwt-resizing="1"] .agy-gwt-motion-glow {
   animation-play-state: paused !important;
+}
+
+/* 仅在右侧边栏打开阶段用 1ms 单次布局避开流式 + 文件挂载期逐帧 width 重排，并配合 380ms 完整宽度 GPU 抽屉滑入；关闭阶段保留平滑宽度与 visibility step-end 过渡让真实内容自然滑出 */
+html[data-agy-gwt-active="1"] [data-testid="aux-pane-split"] > div:last-child:not([style*="width: 0px"]):not([style*="width:0px"]) {
+  transition-duration: 1ms !important;
+}
+
+html[data-agy-gwt-active="1"] [data-testid="aux-pane-split"] > div:last-child[style*="width: 0px"],
+html[data-agy-gwt-active="1"] [data-testid="aux-pane-split"] > div:last-child[style*="width:0px"] {
+  transition-duration: 420ms !important;
+}
+
+@keyframes agyGwtAuxDrawerIn {
+  0% {
+    transform: translate3d(100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+html[data-agy-gwt-active="1"] body:not([data-has-browser-hole="true"]) [data-testid="aux-pane-split"] > div[data-gwt-aux-anim="1"] > div {
+  animation: agyGwtAuxDrawerIn 380ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
 }
 
 /* 右侧边栏已由 .agy-gwt-sb-right 提供整栏磨砂背景，内部子智能体与支线提问气泡免除双重 backdrop-filter 叠加 */
@@ -5394,7 +5418,7 @@ export function buildInjectionExpression(initialPayload) {
           target.closest('[data-main-content-body="true"]') &&
           target.closest('[data-uri], a[href^="file:"], button.inline-pill, [data-testid="artifact-card"], .artifact-card')
         ) {
-          enterSidebarResizeGrace(580);
+          enterSidebarResizeGrace(430);
           if (clickSyncTimer) clearTimeout(clickSyncTimer);
           clickSyncTimer = setTimeout(() => {
             clickSyncTimer = null;
@@ -5402,7 +5426,7 @@ export function buildInjectionExpression(initialPayload) {
             syncSidebarBackdropMetrics();
             ensureSidePanelObserver();
             scheduleSidebarRevealSync(null, { full: true });
-          }, 120);
+          }, 180);
         }
       }
       const ctxMenu = document.getElementById(FILE_CTX_MENU_ID);
@@ -5706,10 +5730,15 @@ export function buildInjectionExpression(initialPayload) {
     let auxSplitObserver = null;
     let observedAuxSplitEl = null;
     let sidebarResizeIdleTimer = null;
+    let auxAnimTimer = null;
+    let rightSlideRaf = 0;
+    let rightSlideResetTimer = null;
+    let rightCloseTimer = null;
     let clickSyncTimer = null;
     let windowResizePreblurTimer = null;
     let resizingMainBodyEl = null;
     let resizingWpRootEl = null;
+    let auxAnimPaneEl = null;
     let leftPaneEl = null;
     let rightPaneEl = null;
     let leftLayerEl = null;
@@ -5720,7 +5749,46 @@ export function buildInjectionExpression(initialPayload) {
     let rightPanelW = 384;
     let lastLeftSbW = -1;
     let lastRightSbW = -1;
+    let lastRootW = 0;
     const SB_FEATHER_PX = 72;
+
+    function cancelRightBackdropMotion() {
+      if (rightSlideRaf) {
+        cancelAnimationFrame(rightSlideRaf);
+        rightSlideRaf = 0;
+      }
+      if (rightSlideResetTimer) {
+        clearTimeout(rightSlideResetTimer);
+        rightSlideResetTimer = null;
+      }
+      if (rightCloseTimer) {
+        clearTimeout(rightCloseTimer);
+        rightCloseTimer = null;
+      }
+      if (rightLayerEl) rightLayerEl.style.transition = '';
+      if (rightPreblurEl) rightPreblurEl.style.transition = '';
+    }
+
+    function triggerAuxPaneSlideIn(paneEl) {
+      if (state.disposed || !paneEl || !paneEl.isConnected) return;
+      if (document.body && document.body.getAttribute('data-has-browser-hole') === 'true') return;
+      if (auxAnimTimer) {
+        clearTimeout(auxAnimTimer);
+        auxAnimTimer = null;
+      }
+      if (auxAnimPaneEl && auxAnimPaneEl !== paneEl) {
+        auxAnimPaneEl.removeAttribute('data-gwt-aux-anim');
+      }
+      auxAnimPaneEl = paneEl;
+      paneEl.setAttribute('data-gwt-aux-anim', '1');
+      auxAnimTimer = setTimeout(() => {
+        auxAnimTimer = null;
+        if (auxAnimPaneEl) {
+          auxAnimPaneEl.removeAttribute('data-gwt-aux-anim');
+          auxAnimPaneEl = null;
+        }
+      }, 410);
+    }
 
     function clearSidebarResizeGrace() {
       if (sidebarResizeIdleTimer) {
@@ -5749,6 +5817,7 @@ export function buildInjectionExpression(initialPayload) {
       if (state.disposed) return;
       if (ev.target !== leftPaneEl && ev.target !== rightPaneEl) return;
       if (ev.propertyName !== 'width') return;
+      if (ev.target === rightPaneEl && lastRightSbW > 2) return;
       if (sidebarResizeIdleTimer) {
         clearTimeout(sidebarResizeIdleTimer);
         sidebarResizeIdleTimer = setTimeout(() => {
@@ -5758,7 +5827,7 @@ export function buildInjectionExpression(initialPayload) {
       }
     }
 
-    function enterSidebarResizeGrace(durationMs = 580) {
+    function enterSidebarResizeGrace(durationMs = 430) {
       if (state.disposed || !state.config?.enabled) return;
       const wpRoot = document.getElementById(WP_ROOT_ID);
       if (wpRoot && wpRoot.getAttribute('data-gwt-resizing') !== '1') {
@@ -5813,10 +5882,14 @@ export function buildInjectionExpression(initialPayload) {
       } else {
         const prevW = lastRightSbW;
         if (w === prevW) return;
+        const isOpeningSnap = fromObserver && prevW >= 0 && prevW <= 2 && w >= 120;
+        const isBrowserHole = Boolean(document.body && document.body.getAttribute('data-has-browser-hole') === 'true');
         if (fromObserver && prevW >= 0 && Math.abs(w - prevW) >= 1) {
-          enterSidebarResizeGrace(580);
+          enterSidebarResizeGrace(isOpeningSnap ? 430 : 480);
         }
         lastRightSbW = w;
+        cancelRightBackdropMotion();
+
         if (w <= 2) {
           if (rightPanelW > 384) {
             rightPanelW = 384;
@@ -5828,13 +5901,42 @@ export function buildInjectionExpression(initialPayload) {
           if (rightPreblurEl) rightPreblurEl.style.transform = 'translate3d(' + (-rightPanelW) + 'px, 0, 0)';
           return;
         }
-        if (w + SB_FEATHER_PX > rightPanelW) {
-          const drawerW = rightPaneEl && rightPaneEl.firstElementChild ? rightPaneEl.firstElementChild.offsetWidth : 0;
-          const desiredW = Math.max(w, drawerW > 0 ? drawerW : Math.round((window.innerWidth || 1440) * 0.55));
-          rightPanelW = Math.max(384, Math.ceil((desiredW + SB_FEATHER_PX + 64) / 64) * 64);
+
+        const targetW = Math.max(384, Math.ceil((w + SB_FEATHER_PX + 64) / 64) * 64);
+        if (targetW > rightPanelW) {
+          rightPanelW = targetW;
           layer.style.width = rightPanelW + 'px';
         }
         const dx = rightPanelW - w - SB_FEATHER_PX;
+
+        if (isOpeningSnap && !isBrowserHole) {
+          if (rightPaneEl) triggerAuxPaneSlideIn(rightPaneEl);
+          layer.style.transition = 'none';
+          layer.style.visibility = 'visible';
+          layer.style.opacity = '';
+          layer.style.transform = 'translate3d(' + rightPanelW + 'px, 0, 0)';
+          if (rightPreblurEl) {
+            rightPreblurEl.style.transition = 'none';
+            rightPreblurEl.style.transform = 'translate3d(' + (-rightPanelW) + 'px, 0, 0)';
+          }
+          rightSlideRaf = requestAnimationFrame(() => {
+            rightSlideRaf = 0;
+            if (state.disposed || lastRightSbW <= 2 || !rightLayerEl) return;
+            rightLayerEl.style.transition = 'transform 380ms cubic-bezier(0.16, 1, 0.3, 1)';
+            rightLayerEl.style.transform = 'translate3d(' + dx + 'px, 0, 0)';
+            if (rightPreblurEl) {
+              rightPreblurEl.style.transition = 'transform 380ms cubic-bezier(0.16, 1, 0.3, 1)';
+              rightPreblurEl.style.transform = 'translate3d(' + (-dx) + 'px, 0, 0)';
+            }
+            rightSlideResetTimer = setTimeout(() => {
+              rightSlideResetTimer = null;
+              if (rightLayerEl) rightLayerEl.style.transition = '';
+              if (rightPreblurEl) rightPreblurEl.style.transition = '';
+            }, 400);
+          });
+          return;
+        }
+
         layer.style.visibility = 'visible';
         layer.style.opacity = w < 44 ? String(Math.round((w / 44) * 1000) / 1000) : '';
         layer.style.transform = 'translate3d(' + dx + 'px, 0, 0)';
@@ -5853,7 +5955,7 @@ export function buildInjectionExpression(initialPayload) {
       if (!auxSplit) return;
       auxSplitObserver = new MutationObserver(() => {
         if (state.disposed) return;
-        enterSidebarResizeGrace(580);
+        enterSidebarResizeGrace(430);
         if (clickSyncTimer) clearTimeout(clickSyncTimer);
         clickSyncTimer = setTimeout(() => {
           clickSyncTimer = null;
@@ -5861,7 +5963,7 @@ export function buildInjectionExpression(initialPayload) {
           syncSidebarBackdropMetrics();
           ensureSidePanelObserver();
           scheduleSidebarRevealSync(null, { full: true });
-        }, 60);
+        }, 120);
       });
       auxSplitObserver.observe(auxSplit, { childList: true });
     }
@@ -5881,8 +5983,13 @@ export function buildInjectionExpression(initialPayload) {
     function syncSidebarBackdropMetrics({ forceMeasure = false } = {}) {
       const root = document.getElementById(WP_ROOT_ID);
       if (!root) return;
-      const rootW = Math.max(1, Math.round(root.clientWidth || window.innerWidth || 1440));
-      setHtmlVar('--gwt-root-w', rootW + 'px');
+      const rootW = forceMeasure
+        ? Math.max(1, Math.round(root.clientWidth || window.innerWidth || 1440))
+        : Math.max(1, Math.round(window.innerWidth || lastRootW || 1440));
+      if (rootW !== lastRootW) {
+        lastRootW = rootW;
+        setHtmlVar('--gwt-root-w', rootW + 'px');
+      }
       const nextLeftLayer = root.querySelector('.agy-gwt-sb-left');
       const nextRightLayer = root.querySelector('.agy-gwt-sb-right');
       if (!nextLeftLayer || !nextRightLayer) return;
@@ -6197,6 +6304,16 @@ export function buildInjectionExpression(initialPayload) {
         }
         observedAuxSplitEl = null;
         clearSidebarResizeGrace();
+        cancelRightBackdropMotion();
+        if (auxAnimTimer) {
+          clearTimeout(auxAnimTimer);
+          auxAnimTimer = null;
+        }
+        if (auxAnimPaneEl) {
+          auxAnimPaneEl.removeAttribute('data-gwt-aux-anim');
+          auxAnimPaneEl = null;
+        }
+        document.querySelectorAll('[data-gwt-aux-anim]').forEach((el) => el.removeAttribute('data-gwt-aux-anim'));
         if (leftPaneEl) {
           leftPaneEl.removeEventListener('transitionend', onSidebarTransitionEnd);
         }
